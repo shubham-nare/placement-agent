@@ -28,7 +28,7 @@ matters on Telegram.
 | Stage | What | Status |
 |---|---|---|
 | 1 | Read-only watcher: Telegram card per eligible open role, with Apply / Ignore / Remind-later | Notification core built and tested on fixtures. Live portal reader and real Telegram send are not done. |
-| 2 | Verified-points bank, JD tailoring with the fact check, verification requests (approval-gated) | Not started |
+| 2 | Verified-points bank, JD tailoring with the fact check, verification requests (approval-gated) | 2a done on fixtures: points bank, fact check, tailoring, `tailor` CLI. Verification requests (Telegram/email) not started. |
 | 3 | Assemble the role-specific CV and apply (approval-gated) | Not started |
 | 4 | Pilot with 10-20 students, if the placement office agrees | Not started |
 
@@ -43,7 +43,11 @@ matters on Telegram.
   `handle_update()` (button presses).
 - `placement_agent/portal.py`: `FixtureReader`; `PortalReader` is a stub.
 - `placement_agent/summarize.py`: JD brief via the local `claude -p` CLI, with a plain-text fallback.
-- `placement_agent/__main__.py`: CLI (`check`, `bot`, `preview`).
+- `placement_agent/llm.py`: `ask_claude()`, the one `claude -p` call; raises `LLMError` so callers fall back.
+- `placement_agent/points.py`: points bank status rules (draft → sent → verified / refuted → draft). Status changes logged to `events` as `point:<status>`.
+- `placement_agent/factcheck.py`: `unsupported(bullet, sources)`, numbers in a bullet not backed by its verified point. Pure, no LLM.
+- `placement_agent/tailor.py`: picks and rewords verified points for a JD; fact check, 124-char limit, one retry, fallback to verified text.
+- `placement_agent/__main__.py`: CLI (`check`, `bot`, `preview`, `tailor`).
 - `tests/`: pytest, using a fake Telegram client and an injected clock. No network.
 
 ## Commands
@@ -53,6 +57,7 @@ python -m pytest -q
 python -m placement_agent preview --fixture fixtures/sample_jobs.json --no-llm
 python -m placement_agent check   --fixture fixtures/sample_jobs.json     # sends to Telegram, needs .env
 python -m placement_agent bot     --fixture fixtures/sample_jobs.json
+python -m placement_agent tailor  --jd fixtures/sample_jd.txt --points fixtures/sample_points.json [--no-llm]
 ```
 
 ## Conventions
@@ -77,6 +82,8 @@ python -m placement_agent bot     --fixture fixtures/sample_jobs.json
 results and open questions in `NOTES.md` (commit it) so they can be folded back into that log.
 
 ## Next task (Stage 2a): the verified-points bank and JD tailoring, on fixtures
+
+**Status: done (2026-10-02). What was built and what is still open is in `NOTES.md`.**
 
 Build the offline core of Stage 2. No portal access, no email sending, no application submission.
 

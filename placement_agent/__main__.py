@@ -3,6 +3,8 @@
     python -m placement_agent check --fixture fixtures/sample_jobs.json   one portal check
     python -m placement_agent bot   --fixture fixtures/sample_jobs.json   listen for button presses, check on a timer
     python -m placement_agent preview --fixture fixtures/sample_jobs.json print the cards, send nothing
+    python -m placement_agent tailor --jd fixtures/sample_jd.txt --points fixtures/sample_points.json
+                                                                          print CV bullets tailored to a JD
 """
 
 import argparse
@@ -11,7 +13,8 @@ import os
 import time
 from pathlib import Path
 
-from . import agent, cards
+from . import agent, cards, points, tailor
+from .llm import ask_claude
 from .models import utcnow
 from .portal import FixtureReader, PortalReader
 from .store import Store
@@ -40,17 +43,41 @@ def make_telegram() -> Telegram:
     return Telegram(token, chat_id)
 
 
-def main() -> None:
+def run_tailor(args) -> None:
+    if not args.jd:
+        raise SystemExit("tailor needs --jd <file with the job description>.")
+    if not args.points and not args.db:
+        raise SystemExit("tailor needs --points <file>, or --db with a points bank in it.")
+    store = Store(args.db or ":memory:")
+    if args.points:
+        points.import_points(store, points.load_points_file(args.points), utcnow())
+    jd_text = Path(args.jd).read_text(encoding="utf-8")
+    result = tailor.tailor(jd_text, store.list_points(), None if args.no_llm else ask_claude, args.count)
+    print(tailor.format_result(result))
+
+
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="placement_agent")
-    parser.add_argument("command", choices=["check", "bot", "preview"])
+    parser.add_argument("command", choices=["check", "bot", "preview", "tailor"])
     parser.add_argument("--fixture", help="read jobs from a JSON file instead of the live portal")
-    parser.add_argument("--db", default=str(ROOT / "data" / "agent.db"))
-    parser.add_argument("--no-llm", action="store_true", help="use the JD's opening instead of an LLM summary")
+    parser.add_argument("--db", help="SQLite file (default data/agent.db; tailor uses a throwaway"
+                                     " in-memory bank unless --db is given)")
+    parser.add_argument("--no-llm", action="store_true",
+                        help="no LLM: JD opening as the card summary; verified wording as CV bullets")
     parser.add_argument("--every", type=int, default=30, help="minutes between portal checks in bot mode")
-    args = parser.parse_args()
+    parser.add_argument("--jd", help="tailor: text file with the job description")
+    parser.add_argument("--points", help="tailor: JSON file of CV points to load into the bank")
+    parser.add_argument("--count", type=int, default=tailor.DEFAULT_COUNT, help="tailor: number of bullets")
+    args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     load_env(ROOT / ".env")
+
+    if args.command == "tailor":
+        run_tailor(args)
+        return
+
+    args.db = args.db or str(ROOT / "data" / "agent.db")
     reader = FixtureReader(args.fixture) if args.fixture else PortalReader()
     brief_fn = fallback_brief if args.no_llm else summarize
 

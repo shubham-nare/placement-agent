@@ -3,8 +3,8 @@
 An agent that manages a student's campus placement applications and asks for a decision on Telegram at
 each step that matters.
 
-**Status: early.** The Telegram notification flow works on sample data. It is not yet connected to a live
-placement portal, and the CV-tailoring, verification and apply steps are not built.
+**Status: early.** The Telegram notification flow and CV tailoring work on sample data. It is not yet
+connected to a live placement portal, and the verification-request and apply steps are not built.
 
 ## The workflow it is meant to cover
 
@@ -32,6 +32,9 @@ placement portal, and the CV-tailoring, verification and apply steps are not bui
 - "Change my answer" on every answered card.
 - Only the owner's Telegram chat can press the buttons.
 - Every notification and button press is logged to SQLite.
+- A bank of CV points, each verified once by a coordinator (draft → sent → verified / refuted).
+- CV bullets tailored to a JD from verified points only, with a fact check: every number in a reworded
+  bullet must appear in its verified point, or the bullet falls back to the verified wording.
 
 ## Run it
 
@@ -39,6 +42,7 @@ placement portal, and the CV-tailoring, verification and apply steps are not bui
 pip install -r requirements.txt
 python -m pytest -q
 python -m placement_agent preview --fixture fixtures/sample_jobs.json --no-llm
+python -m placement_agent tailor --jd fixtures/sample_jd.txt --points fixtures/sample_points.json --no-llm
 ```
 
 To send to Telegram, create a bot with @BotFather, copy `.env.example` to `.env`, fill it in, then:

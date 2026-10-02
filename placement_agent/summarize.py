@@ -5,8 +5,8 @@ If the CLI is missing or fails, falls back to the opening of the JD itself.
 """
 
 import logging
-import shutil
-import subprocess
+
+from .llm import LLMError, ask_claude
 
 logger = logging.getLogger(__name__)
 
@@ -27,17 +27,9 @@ def fallback_brief(jd_text: str) -> str:
 
 
 def summarize(jd_text: str, timeout: int = 120) -> str:
-    claude = shutil.which("claude")
-    if not claude:
-        return fallback_brief(jd_text)
     try:
-        result = subprocess.run([claude, "-p", PROMPT + jd_text[:20000]], capture_output=True,
-                                text=True, encoding="utf-8", timeout=timeout)
-    except (subprocess.SubprocessError, OSError) as exc:
-        logger.warning("claude CLI failed, using the JD's opening instead: %s", exc)
-        return fallback_brief(jd_text)
-    brief = result.stdout.strip()
-    if result.returncode != 0 or not brief:
-        logger.warning("claude CLI returned nothing usable, using the JD's opening instead")
+        brief = ask_claude(PROMPT + jd_text[:20000], timeout)
+    except LLMError as exc:
+        logger.warning("No LLM summary (%s); using the JD's opening instead", exc)
         return fallback_brief(jd_text)
     return brief[:MAX_BRIEF_CHARS]
