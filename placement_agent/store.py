@@ -42,6 +42,13 @@ CREATE TABLE IF NOT EXISTS points (
     note TEXT,                       -- coordinator's note on the latest verdict
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS verify_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    closed_at TEXT,
+    outcome TEXT,                    -- sent | dismissed
+    points TEXT NOT NULL             -- JSON: the points exactly as shown in the request
+);
 """
 
 
@@ -181,6 +188,26 @@ class Store:
         """Events about one point. They carry no job, so the point id sits in `detail`."""
         rows = self.db.execute("SELECT * FROM events WHERE type LIKE 'point:%' ORDER BY id")
         return [r for r in rows if json.loads(r["detail"] or "{}").get("point") == point_id]
+
+    # --- verification requests -----------------------------------------------
+
+    def create_verify_request(self, snapshot: list[dict], now: datetime) -> int:
+        cur = self.db.execute("INSERT INTO verify_requests (created_at, points) VALUES (?, ?)",
+                              (to_iso(now), json.dumps(snapshot)))
+        self.db.commit()
+        return cur.lastrowid
+
+    def get_verify_request(self, request_id: int) -> dict | None:
+        row = self.db.execute("SELECT * FROM verify_requests WHERE id = ?", (request_id,)).fetchone()
+        if not row:
+            return None
+        return {"id": row["id"], "created_at": from_iso(row["created_at"]), "outcome": row["outcome"],
+                "closed_at": from_iso(row["closed_at"]), "points": json.loads(row["points"])}
+
+    def close_verify_request(self, request_id: int, outcome: str, now: datetime) -> None:
+        self.db.execute("UPDATE verify_requests SET outcome = ?, closed_at = ? WHERE id = ?",
+                        (outcome, to_iso(now), request_id))
+        self.db.commit()
 
     # --- misc -----------------------------------------------------------------
 

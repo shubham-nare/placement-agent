@@ -23,6 +23,7 @@ from .store import Store
 STATUSES = ("draft", "sent", "verified", "refuted")
 # Moves made by a status update. Going back to draft is done by `revise`.
 NEXT = {"draft": {"sent"}, "sent": {"verified", "refuted"}}
+MAX_ID_BYTES = 40  # ids go into Telegram callback data, which is capped at 64 bytes
 
 
 class TransitionError(ValueError):
@@ -36,6 +37,8 @@ def load_points_file(path: str | Path) -> list[Point]:
         missing = [k for k in ("id", "section", "text") if not str(item.get(k, "")).strip()]
         if missing:
             raise ValueError(f"Point {item.get('id', '?')} is missing {', '.join(missing)}")
+        if len(str(item["id"]).encode()) > MAX_ID_BYTES:
+            raise ValueError(f"Point id {item['id']!r} is longer than {MAX_ID_BYTES} bytes")
         status = item.get("status", "draft")
         if status not in STATUSES:
             raise ValueError(f"Point {item['id']} has unknown status {status!r}")

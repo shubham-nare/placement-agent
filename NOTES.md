@@ -2,6 +2,69 @@
 
 To be folded back into the owner's `CONTEXT.md`.
 
+## 2026-10-02: Verification requests (Stage 2b), approval-gated, on fixtures
+
+### What was built
+
+The agent never contacts a coordinator. It drafts the request, the student sends it, and the student
+records the verdicts.
+
+1. **`/verify`** (typed to the bot) drafts a request from the `draft` points that have a proof reference.
+   - The request has a subject, the coordinator greeting, and per point: id, section, text and proof.
+     It is signed with `STUDENT_NAME` from `.env`, or a visible `___` if that is unset.
+   - The bot shows it in a `<pre>` block, so it can be copied in one tap, with two buttons:
+     **📤 I've sent it** and **Not now**.
+   - Drafts without a proof are held back and named, because a fact is verified with its proof.
+   - Drafting records the request (`verify_requests` table, with a snapshot of exactly what was shown)
+     and logs `verify:drafted`. No point changes status yet.
+2. **I've sent it** marks the points `sent`, but only those still in `draft` with the same text and proof
+   as in the snapshot. Any point that changed after drafting is skipped and named. The request is
+   then closed (`verify:sent`), and a second press does nothing.
+   **Not now** closes the request (`verify:dismissed`) and leaves the points in draft.
+3. **Verdict panel.** After sending, and on every `/verify`, the bot lists every `sent` point with
+   ✅ verified / ❌ refuted buttons. The panel message refreshes after each verdict.
+   - ✅ records `verified`.
+   - ❌ asks for the coordinator's note. The next typed message within 30 minutes is recorded as the
+     note and the point becomes `refuted`. `/cancel` stops waiting.
+   - A verdict for a point that is no longer `sent` (e.g. it was corrected meanwhile) is refused.
+     While a point stays `sent` its text cannot change, so a verdict always applies to the wording
+     the coordinator saw.
+4. **Corrections happen in the points file.** In bot mode the file given with `--points` is now
+   re-imported on every portal-check cycle, not just at startup. A changed text goes back to
+   `draft` and joins the next `/verify`. I kept the file as the only place text is edited, so
+   Telegram edits can't be overwritten by the next import.
+5. **Other commands:** `/points` shows counts by status, refuted points with their notes, and drafts
+   held back for lack of proof. `/help`, or any other text, lists the commands. Messages from other
+   chats are ignored, as button presses already were.
+6. **CLI:** `python -m placement_agent verify --points <file>` prints the request `/verify` would draft.
+   It records and sends nothing.
+7. **Limits:**
+   - Up to 10 points per request and per panel, and each message is trimmed to stay under Telegram's
+     limit. The rest go in the next request or panel.
+   - Point ids are capped at 40 bytes so callback data stays under 64; the file loader enforces this.
+8. **Fixture and tests:** added made-up draft point P5 with a proof to `fixtures/sample_points.json`,
+   for the demo. 20 new tests; 130 pass.
+
+### Decision taken without the owner (easy to change)
+
+A points file may still bring in a **new** point as `verified`, as before. That event is logged as
+`point:verified` with `reason: imported`, so these can be told apart from coordinator verdicts. If you
+want every fact to go through `/verify`, make `import_points` ignore `verified` in the file. That is a
+one-line change, plus updating the fixture tests.
+
+### Open
+
+1. **Not run against the real bot yet.** That needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+   Worth checking on a phone: one-tap copy of the `<pre>` block, and the request text pasted into
+   email or WhatsApp.
+2. **The request format is a guess.** The placement office may want a form, a spreadsheet, or one
+   email per point. Ask before the first real request.
+3. **Coordinator details aren't stored.** There's no name or address for who the request went to,
+   and no "sent N days ago" reminder.
+4. **Refuted points are corrected by editing the file.** There's no Telegram flow to edit text.
+5. **The verify buttons don't check which request they came from.** "I've sent it" on an old request
+   still works if its points are unchanged and still `draft`. I think that's harmless.
+
 ## 2026-10-02: The fact check now covers names and claims, not just numbers
 
 ### What was built
@@ -136,8 +199,8 @@ wrong, and then falls back to verified wording.
     fallback behaviour as before.
 - **CLI**: `python -m placement_agent tailor --jd <file> --points <file> [--no-llm] [--count N] [--db F]`.
   Without `--db` it uses a throwaway in-memory bank, so fixture points never land in `data/agent.db`.
-- **Fixtures**: `fixtures/sample_points.json` has 8 made-up points (5 verified, 1 draft, 1 sent,
-  1 refuted). `fixtures/sample_jd.txt` is a made-up APM JD.
+- **Fixtures**: `fixtures/sample_points.json` has 9 made-up points (5 verified, 2 draft, 1 sent,
+  1 refuted; P5 was added later for the verification demo). `fixtures/sample_jd.txt` is a made-up APM JD.
 - **Tests**: 82 pass (19 before). They cover a draft that invents a number (rejected), a draft that drops
   a number (allowed), only-verified, the retry and fallback paths, the 124-character limit (124 passes,
   125 fails), LLM failure, status moves and event logging, and the CLI.
@@ -165,7 +228,7 @@ wrong, and then falls back to verified wording.
 5. **Long verified points.** Two sample points are over 124 characters, so their fallback is too long
    for one line. The agent warns but still ships the verified text, because it never ships unverified
    wording. The real fix is to keep master points short, or to store a verified short form.
-6. **Verification requests are not built** (Stage 2b). This needs the Telegram approval step, the
+6. ~~**Verification requests are not built**~~ Done, see the Stage 2b entry above. Original note: This needs the Telegram approval step, the
    message or email format the coordinator expects, and how their reply is captured. Recording `sent`,
    `verified` and `refuted` already works, so the request flow only needs to call `points.mark_*`.
 7. **Which points to tailor per section, and how many**, is left to the LLM (default 5 overall). The

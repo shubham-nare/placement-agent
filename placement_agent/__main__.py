@@ -6,6 +6,8 @@
     python -m placement_agent preview --fixture fixtures/sample_jobs.json print the cards, send nothing
     python -m placement_agent tailor --jd fixtures/sample_jd.txt --points fixtures/sample_points.json
                                                                           print CV bullets tailored to a JD
+    python -m placement_agent verify --points fixtures/sample_points.json print the verification request
+                                                                          /verify would draft; sends nothing
 """
 
 import argparse
@@ -14,7 +16,7 @@ import os
 import time
 from pathlib import Path
 
-from . import agent, cards, points, tailor
+from . import agent, cards, points, tailor, verify
 from .llm import ask_claude
 from .models import utcnow
 from .portal import FixtureReader, PortalReader
@@ -57,9 +59,28 @@ def run_tailor(args) -> None:
     print(tailor.format_result(result))
 
 
+def run_verify_preview(args) -> None:
+    """Print the verification request /verify would draft. Records and sends nothing."""
+    if not args.points and not args.db:
+        raise SystemExit("verify needs --points <file>, or --db with a points bank in it.")
+    store = Store(args.db or ":memory:")
+    if args.points:
+        points.import_points(store, points.load_points_file(args.points), utcnow())
+    ready, no_proof = verify.ready_points(store)
+    if ready:
+        print(verify.request_text(ready[:verify.MAX_POINTS], os.environ.get("STUDENT_NAME", "___")))
+    else:
+        print("No draft points with a proof reference to verify.")
+    if no_proof:
+        print("\nHeld back, no proof reference:", ", ".join(p.id for p in no_proof))
+    waiting = store.list_points("sent")
+    if waiting:
+        print("Already waiting on a coordinator:", ", ".join(p.id for p in waiting))
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="placement_agent")
-    parser.add_argument("command", choices=["check", "bot", "preview", "tailor"])
+    parser.add_argument("command", choices=["check", "bot", "preview", "tailor", "verify"])
     parser.add_argument("--fixture", help="read jobs from a JSON file instead of the live portal")
     parser.add_argument("--db", help="SQLite file (default data/agent.db; tailor uses a throwaway"
                                      " in-memory bank unless --db is given)")
@@ -67,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="no LLM: JD opening as the card summary; verified wording as CV bullets")
     parser.add_argument("--every", type=int, default=30, help="minutes between portal checks in bot mode")
     parser.add_argument("--jd", help="tailor: text file with the job description")
-    parser.add_argument("--points", help="tailor, bot: JSON file of CV points to load into the bank")
+    parser.add_argument("--points", help="tailor, verify, bot: JSON file of CV points to load into the bank")
     parser.add_argument("--count", type=int, default=tailor.DEFAULT_COUNT,
                         help="tailor, bot: number of CV bullets per role")
     args = parser.parse_args(argv)
@@ -77,6 +98,9 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "tailor":
         run_tailor(args)
+        return
+    if args.command == "verify":
+        run_verify_preview(args)
         return
 
     args.db = args.db or str(ROOT / "data" / "agent.db")
@@ -95,9 +119,8 @@ def main(argv: list[str] | None = None) -> None:
         logger.info("Sent: %s", agent.check_portal(reader, store, tg, brief_fn, utcnow()))
         return
 
-    if args.points:
-        logger.info("Points bank: %s", points.import_points(store, points.load_points_file(args.points), utcnow()))
     llm = None if args.no_llm else ask_claude
+    student_name = os.environ.get("STUDENT_NAME", "___")
 
     def tailor_fn(jd_text, bank):
         return tailor.tailor(jd_text, bank, llm, args.count)
@@ -107,6 +130,12 @@ def main(argv: list[str] | None = None) -> None:
     next_check = 0.0
     while True:
         if time.monotonic() >= next_check:
+            if args.points:  # re-read each cycle, so edits to the file (e.g. corrections) are picked up
+                try:
+                    logger.info("Points bank: %s",
+                                points.import_points(store, points.load_points_file(args.points), utcnow()))
+                except (OSError, ValueError):
+                    logger.exception("Could not load the points file")
             try:
                 logger.info("Sent: %s", agent.check_portal(reader, store, tg, brief_fn, utcnow()))
             except Exception:  # keep the bot alive if one portal check fails
@@ -116,7 +145,7 @@ def main(argv: list[str] | None = None) -> None:
             offset = update["update_id"] + 1
             store.set_meta("tg_offset", str(offset))
             try:
-                agent.handle_update(update, store, tg, utcnow(), tailor_fn)
+                agent.handle_update(update, store, tg, utcnow(), tailor_fn, student_name)
             except Exception:
                 logger.exception("Could not handle update %s", update.get("update_id"))
 

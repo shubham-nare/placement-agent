@@ -49,6 +49,13 @@
     "status": "sent"
   },
   {
+    "id": "P5",
+    "section": "Projects",
+    "text": "Analysed 6 months of canteen sales data in Excel and changed portion planning, cutting food waste by 15%.",
+    "proof": "Hostel council report (made-up test data)",
+    "status": "draft"
+  },
+  {
     "id": "R1",
     "section": "Positions of responsibility",
     "text": "Sponsorship head, sample tech fest: raised Rs 4.5 lakh from 12 sponsors, 30% more than the previous year.",

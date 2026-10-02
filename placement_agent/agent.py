@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Callable
 
-from . import cards
+from . import cards, verify
 from .models import IST, Job, Point
 from .store import Store
 from .tailor import TailorResult
@@ -78,11 +78,20 @@ def remind_time(code: str, now: datetime) -> datetime:
 TailorFn = Callable[[str, list[Point]], TailorResult]
 
 
-def handle_update(update: dict, store: Store, tg, now: datetime, tailor_fn: TailorFn | None = None) -> None:
-    """React to one Telegram update. Only button presses from the owner's chat count.
+def handle_update(update: dict, store: Store, tg, now: datetime, tailor_fn: TailorFn | None = None,
+                  student_name: str = "___") -> None:
+    """React to one Telegram update. Only messages and button presses from the owner's chat count.
 
     `tailor_fn(jd_text, points)` drafts CV bullets after "Apply"; without it, Apply only records the intent.
+    Typed messages are commands (/verify, /points, ...) or a coordinator's note; see `verify.py`.
     """
+    typed = update.get("message")
+    if typed:
+        if str((typed.get("chat") or {}).get("id")) != tg.chat_id:
+            logger.warning("Ignoring a message from another chat")
+        elif typed.get("text"):
+            verify.handle_text(typed["text"], store, tg, now, student_name)
+        return
     cq = update.get("callback_query")
     if not cq:
         return
@@ -92,6 +101,10 @@ def handle_update(update: dict, store: Store, tg, now: datetime, tailor_fn: Tail
         return
 
     action, _, rest = (cq.get("data") or "").partition(":")
+    if action in verify.ACTIONS:
+        if message.get("message_id") is not None:
+            verify.handle_callback(action, rest, cq, store, tg, now)
+        return
     job_id, _, arg = rest.partition(":")
     job = store.get_job(job_id)
     message_id = message.get("message_id")

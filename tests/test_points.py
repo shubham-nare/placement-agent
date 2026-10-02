@@ -25,7 +25,7 @@ def statuses(store, point_id):
 def test_fixture_loads_with_its_statuses():
     store = Store()
     counts = points.import_points(store, points.load_points_file(FIXTURE), NOW)
-    assert counts == {"added": 8, "revised": 0, "unchanged": 0}
+    assert counts == {"added": 9, "revised": 0, "unchanged": 0}
     assert {p.id for p in points.verified_points(store)} == {"W1", "W2", "P1", "P2", "R1"}
     assert store.get_point("W3").note == "Certificate says 8 weeks, not 10."
 

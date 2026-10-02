@@ -28,7 +28,7 @@ matters on Telegram.
 | Stage | What | Status |
 |---|---|---|
 | 1 | Read-only watcher: Telegram card per eligible open role, with Apply / Ignore / Remind-later | Notification core built and tested on fixtures. Live portal reader and real Telegram send are not done. |
-| 2 | Verified-points bank, JD tailoring with the fact check, verification requests (approval-gated) | 2a done on fixtures: points bank, fact check, tailoring, `tailor` CLI. Verification requests (Telegram/email) not started. |
+| 2 | Verified-points bank, JD tailoring with the fact check, verification requests (approval-gated) | Built and tested on fixtures: points bank, fact check (numbers, names, claims), tailoring, Apply → bullets on Telegram, `/verify` requests the student sends themself, verdicts recorded on Telegram. Not yet run against the real bot. |
 | 3 | Assemble the role-specific CV and apply (approval-gated) | Not started |
 | 4 | Pilot with 10-20 students, if the placement office agrees | Not started |
 
@@ -38,7 +38,8 @@ matters on Telegram.
 - `placement_agent/store.py`: SQLite state (jobs, decisions, events, meta). Every notification and button
   press is logged to `events`; usage numbers must come from there.
 - `placement_agent/telegram.py`: Bot API client on plain `requests`.
-- `placement_agent/cards.py`: card text and buttons. Callback data is `<action>:<job_id>[:<arg>]`, max 64 bytes.
+- `placement_agent/cards.py`: message text and buttons. Callback data is `<action>:<job_id>[:<arg>]`, or
+  `<action>:<request_id>` / `<action>:<point_id>` for verification; max 64 bytes, so point ids are capped at 40.
 - `placement_agent/agent.py`: `check_portal()` (sync, notify, reminders, last-call nudge) and
   `handle_update()` (button presses). Apply also sends tailored CV bullets for review when given a `tailor_fn`.
 - `placement_agent/portal.py`: `FixtureReader`; `PortalReader` is a stub.
@@ -46,6 +47,9 @@ matters on Telegram.
 - `placement_agent/llm.py`: `ask_claude()`, the one `claude -p` call; raises `LLMError` so callers fall back.
 - `placement_agent/points.py`: points bank status rules (draft → sent → verified / refuted → draft). Status changes logged to `events` as `point:<status>`.
 - `placement_agent/factcheck.py`: what a bullet states that its verified point does not. `unsupported()` checks numbers; `unsupported_claims()` checks names, tools and claim words (leadership, sole credit, awards, superlatives, direction). Pure, no LLM.
+- `placement_agent/verify.py`: verification requests. `/verify` drafts one from draft points with a proof; the
+  student sends it and presses "I've sent it" (points → `sent`); verdicts are recorded with buttons, a refutation
+  with the note typed next. Also handles `/points`, `/cancel`, `/help`.
 - `placement_agent/tailor.py`: picks and rewords verified points for a JD; fact check, 124-char limit, one retry, fallback to verified text.
 - `placement_agent/__main__.py`: CLI (`check`, `bot`, `preview`, `tailor`).
 - `tests/`: pytest, using a fake Telegram client and an injected clock. No network.
@@ -58,6 +62,7 @@ python -m placement_agent preview --fixture fixtures/sample_jobs.json --no-llm
 python -m placement_agent check   --fixture fixtures/sample_jobs.json     # sends to Telegram, needs .env
 python -m placement_agent bot     --fixture fixtures/sample_jobs.json [--points fixtures/sample_points.json]
 python -m placement_agent tailor  --jd fixtures/sample_jd.txt --points fixtures/sample_points.json [--no-llm]
+python -m placement_agent verify  --points fixtures/sample_points.json     # prints the request; records nothing
 ```
 
 ## Conventions

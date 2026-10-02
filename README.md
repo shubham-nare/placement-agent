@@ -3,8 +3,8 @@
 An agent that manages a student's campus placement applications and asks for a decision on Telegram at
 each step that matters.
 
-**Status: early.** The Telegram notification flow and CV tailoring work on sample data. It is not yet
-connected to a live placement portal, and the verification-request and apply steps are not built.
+**Status: early.** The Telegram notification flow, CV tailoring and verification requests work on sample
+data. It is not yet connected to a live placement portal, and the CV-building and apply steps are not built.
 
 ## The workflow it is meant to cover
 
@@ -37,6 +37,9 @@ connected to a live placement portal, and the verification-request and apply ste
   bullet must appear in its verified point, and it may not add a name, a tool, or a bigger claim ("helped"
   becoming "led"). Otherwise the bullet falls back to the verified wording.
 - Pressing Apply sends those tailored bullets on Telegram for review, with how each one was made.
+- `/verify` on Telegram drafts a request asking a placement coordinator to verify your draft points, with the
+  proof for each. You send it yourself; the agent never contacts a coordinator. Press "I've sent it", then
+  record each verdict with ✅ / ❌ (❌ asks for the coordinator's note). `/points` shows the bank.
 
 ## Run it
 
