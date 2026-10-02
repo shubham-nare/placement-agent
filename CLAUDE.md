@@ -40,7 +40,7 @@ matters on Telegram.
 - `placement_agent/telegram.py`: Bot API client on plain `requests`.
 - `placement_agent/cards.py`: card text and buttons. Callback data is `<action>:<job_id>[:<arg>]`, max 64 bytes.
 - `placement_agent/agent.py`: `check_portal()` (sync, notify, reminders, last-call nudge) and
-  `handle_update()` (button presses).
+  `handle_update()` (button presses). Apply also sends tailored CV bullets for review when given a `tailor_fn`.
 - `placement_agent/portal.py`: `FixtureReader`; `PortalReader` is a stub.
 - `placement_agent/summarize.py`: JD brief via the local `claude -p` CLI, with a plain-text fallback.
 - `placement_agent/llm.py`: `ask_claude()`, the one `claude -p` call; raises `LLMError` so callers fall back.
@@ -56,7 +56,7 @@ matters on Telegram.
 python -m pytest -q
 python -m placement_agent preview --fixture fixtures/sample_jobs.json --no-llm
 python -m placement_agent check   --fixture fixtures/sample_jobs.json     # sends to Telegram, needs .env
-python -m placement_agent bot     --fixture fixtures/sample_jobs.json
+python -m placement_agent bot     --fixture fixtures/sample_jobs.json [--points fixtures/sample_points.json]
 python -m placement_agent tailor  --jd fixtures/sample_jd.txt --points fixtures/sample_points.json [--no-llm]
 ```
 

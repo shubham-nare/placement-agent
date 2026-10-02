@@ -132,6 +132,13 @@ def format_result(result: TailorResult) -> str:
     for i, b in enumerate(result.bullets, 1):
         lines.append(f"{i:>2}. [{b.point.section}] {b.text}")
     lines += ["", "Report:"]
+    lines += ["  " + line for line in report_lines(result)]
+    return "\n".join(lines)
+
+
+def report_lines(result: TailorResult) -> list[str]:
+    """One line per bullet saying how it was made, then warnings and notes."""
+    lines = []
     for b in result.bullets:
         if b.reworded:
             how = "reworded" + (f" on retry (first draft: {b.rejected[0][1]})" if b.rejected else "")
@@ -140,11 +147,11 @@ def format_result(result: TailorResult) -> str:
                 f"draft {i}: {why}" for i, (_, why) in enumerate(b.rejected, 1))
         else:
             how = "verified text"
-        lines.append(f"  {b.point.id}: {how}")
+        lines.append(f"{b.point.id}: {how}")
         if b.warning:
-            lines.append(f"  {b.point.id}: warning: {b.warning}")
-    lines += [f"  Note: {note}" for note in result.notes]
-    return "\n".join(lines)
+            lines.append(f"{b.point.id}: warning: {b.warning}")
+    lines += [f"Note: {note}" for note in result.notes]
+    return lines
 
 
 def _ask_for_picks(jd_text: str, verified: list[Point], llm: LLM, count: int,

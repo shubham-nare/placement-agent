@@ -1,9 +1,10 @@
-"""Builds the Telegram job card and its buttons."""
+"""Builds the Telegram job card, its buttons, and the tailored-bullets message."""
 
 from datetime import datetime
 from html import escape
 
 from .models import IST, Job
+from .tailor import TailorResult, report_lines
 from .telegram import keyboard
 
 # Callback data is "<action>:<job_id>[:<arg>]". Telegram caps it at 64 bytes.
@@ -48,6 +49,22 @@ def job_card(job: Job, brief: str, now: datetime, heading: str = "🆕 New role 
     if status:
         lines += ["", f"<b>{escape(status)}</b>"]
     return "\n".join(lines)
+
+
+def bullets_card(job: Job, result: TailorResult) -> str:
+    """Tailored CV bullets for one role, with how each was made. A draft for review, nothing more."""
+    lines = [f"<b>📝 CV bullets for {escape(job.role)} at {escape(job.company)}</b>",
+             "<i>Draft for your review. Nothing has been submitted.</i>", ""]
+    if result.bullets:
+        lines += [f"{i}. [{escape(b.point.section)}] {escape(b.text)}" for i, b in enumerate(result.bullets, 1)]
+    else:
+        lines.append("No bullets: there are no verified points to tailor from.")
+    lines += ["", "<b>How they were made</b>"] + [escape(line) for line in report_lines(result)]
+    return "\n".join(lines)
+
+
+def notice_card(job: Job, text: str) -> str:
+    return f"<b>📝 CV bullets for {escape(job.role)} at {escape(job.company)}</b>\n\n{escape(text)}"
 
 
 def choice_buttons(job_id: str) -> dict:

@@ -35,6 +35,7 @@ connected to a live placement portal, and the verification-request and apply ste
 - A bank of CV points, each verified once by a coordinator (draft → sent → verified / refuted).
 - CV bullets tailored to a JD from verified points only, with a fact check: every number in a reworded
   bullet must appear in its verified point, or the bullet falls back to the verified wording.
+- Pressing Apply sends those tailored bullets on Telegram for review, with how each one was made.
 
 ## Run it
 
@@ -48,7 +49,7 @@ python -m placement_agent tailor --jd fixtures/sample_jd.txt --points fixtures/s
 To send to Telegram, create a bot with @BotFather, copy `.env.example` to `.env`, fill it in, then:
 
 ```
-python -m placement_agent bot --fixture fixtures/sample_jobs.json
+python -m placement_agent bot --fixture fixtures/sample_jobs.json --points fixtures/sample_points.json
 ```
 
 `fixtures/sample_jobs.json` is made-up test data. The JD summary uses the local `claude` CLI if it is

@@ -2,6 +2,47 @@
 
 To be folded back into the owner's `CONTEXT.md`.
 
+## 2026-10-02: Apply now sends tailored CV bullets
+
+### What was built
+
+- Pressing ✅ Apply works as before: it records the decision and edits the card. Then it sends a second
+  message: "📝 CV bullets for <role> at <company>", marked as a draft for review with nothing submitted.
+  The message has the tailored bullets and a "How they were made" report (reworded / verified text /
+  fell back and why, plus warnings and notes). It has no buttons yet.
+- Only verified points from the bank in the DB are used, through the same `tailor.tailor()` and fact
+  check as the CLI.
+- Every attempt is logged to `events` against the job:
+  - `tailored`, with `{"reworded": [...], "verified_text": [...]}` point ids
+  - `tailor:skipped`, when the portal gave no JD text (the LLM is not called)
+  - `tailor:failed`, when tailoring raised. The student is told, and the Apply decision stays saved.
+- Ignore, Remind-later and Apply on a closed role do not tailor.
+- `handle_update(..., tailor_fn=None)` takes the tailoring function as an argument, so tests use a fake
+  and the Stage 1 behaviour is unchanged without it.
+- `bot` mode takes `--points <file>` and imports it into the DB bank at start. It also honours
+  `--count` and `--no-llm`; with `--no-llm` the bullets are verified wording ranked by JD overlap.
+- `tailor.report_lines()` is shared by the CLI report and the Telegram message.
+- 9 new tests; 91 pass.
+
+### Results
+
+- A real `claude` CLI run on fixture job S101 with the sample points gave a 954-character message:
+  5 bullets, 3 reworded and 2 kept in verified wording, all passing the fact check.
+
+### Open
+
+1. **The bot blocks while tailoring.** The `claude -p` call takes tens of seconds, and other button
+   presses wait until it finishes. The card edit and the callback answer happen first, so the press
+   itself does not hang. This is fine for one student. A pilot would need a worker thread or queue.
+2. **Pressing Apply again re-tailors.** Change my answer → Apply runs a fresh LLM call, and nothing
+   stores the bullets. Stage 3 will need the bullets the student accepts for each job. That needs a
+   table, plus a rule for bullets whose point was revised after they were made.
+3. **No buttons on the bullets message yet.** Likely next ones are "Looks good", "Redo", and
+   "Use verified wording for #N".
+4. **Real bank in bot mode.** Use `--points data/points.json`; it stays out of the repo because
+   `data/` is gitignored. Without `--points`, the bank already in `data/agent.db` is used, and the
+   message says when it has no verified points.
+
 ## 2026-10-02: Stage 2a, the verified-points bank and JD tailoring (on fixtures)
 
 ### What was built

@@ -2,6 +2,7 @@
 
     python -m placement_agent check --fixture fixtures/sample_jobs.json   one portal check
     python -m placement_agent bot   --fixture fixtures/sample_jobs.json   listen for button presses, check on a timer
+                                    [--points fixtures/sample_points.json] (Apply then sends tailored CV bullets)
     python -m placement_agent preview --fixture fixtures/sample_jobs.json print the cards, send nothing
     python -m placement_agent tailor --jd fixtures/sample_jd.txt --points fixtures/sample_points.json
                                                                           print CV bullets tailored to a JD
@@ -66,8 +67,9 @@ def main(argv: list[str] | None = None) -> None:
                         help="no LLM: JD opening as the card summary; verified wording as CV bullets")
     parser.add_argument("--every", type=int, default=30, help="minutes between portal checks in bot mode")
     parser.add_argument("--jd", help="tailor: text file with the job description")
-    parser.add_argument("--points", help="tailor: JSON file of CV points to load into the bank")
-    parser.add_argument("--count", type=int, default=tailor.DEFAULT_COUNT, help="tailor: number of bullets")
+    parser.add_argument("--points", help="tailor, bot: JSON file of CV points to load into the bank")
+    parser.add_argument("--count", type=int, default=tailor.DEFAULT_COUNT,
+                        help="tailor, bot: number of CV bullets per role")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -93,6 +95,13 @@ def main(argv: list[str] | None = None) -> None:
         logger.info("Sent: %s", agent.check_portal(reader, store, tg, brief_fn, utcnow()))
         return
 
+    if args.points:
+        logger.info("Points bank: %s", points.import_points(store, points.load_points_file(args.points), utcnow()))
+    llm = None if args.no_llm else ask_claude
+
+    def tailor_fn(jd_text, bank):
+        return tailor.tailor(jd_text, bank, llm, args.count)
+
     logger.info("Bot running. Checking the portal every %d min. Ctrl+C to stop.", args.every)
     offset = int(store.get_meta("tg_offset") or 0) or None
     next_check = 0.0
@@ -107,7 +116,7 @@ def main(argv: list[str] | None = None) -> None:
             offset = update["update_id"] + 1
             store.set_meta("tg_offset", str(offset))
             try:
-                agent.handle_update(update, store, tg, utcnow())
+                agent.handle_update(update, store, tg, utcnow(), tailor_fn)
             except Exception:
                 logger.exception("Could not handle update %s", update.get("update_id"))
 
