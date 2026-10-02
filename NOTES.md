@@ -2,6 +2,18 @@
 
 To be folded back into the owner's `CONTEXT.md`.
 
+## 2026-10-02: Alert when accepted bullets go stale
+
+- `bullets.alert_stale()` runs at the end of every `check_portal()` cycle. In bot mode that is right
+  after the points file is re-read. For each accepted set that has gone stale, it sends one message: a
+  "⚠️ out of date" heading, the accepted bullets, which points changed, and a 🔁 Redo button.
+- It alerts once per set and set of changed points (stored in `meta` as `stale_alert:<set id>`). It
+  alerts again only if a further point changes.
+- Roles that are closed, past their deadline, or no longer marked Apply are skipped.
+- `check_portal()` now returns a `stale` count alongside `new`, `reminders` and `nudges`. The event is
+  `bullets:stale_alert` with `{"set", "points"}`.
+- 5 new tests; 175 pass.
+
 ## 2026-10-02: `doctor` setup check, plus two fixes it surfaced
 
 ### What was built
@@ -82,8 +94,8 @@ before the bot runs. It exits 1 if anything would stop the bot from working. Out
 
 ### Open
 
-1. **Nothing warns when an accepted set goes stale** (e.g. after a point is corrected in the file). You
-   only see it when the set is shown again. Stage 3 should refuse to build a CV from a stale set.
+1. ~~**Nothing warns when an accepted set goes stale.**~~ Done, see "Alert when accepted bullets go
+   stale" above. Stage 3 should still refuse to build a CV from a stale set.
 2. **You can't reorder bullets, drop one, or edit the wording yourself.** Editing your own wording would
    need the fact check run on your text, plus a rule for what to do when it fails.
 3. **The verified-wording buttons stay on a stale draft.** That's harmless, since a stale draft still

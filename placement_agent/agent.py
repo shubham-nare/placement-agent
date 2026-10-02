@@ -20,13 +20,14 @@ REMIND_BUFFER = timedelta(hours=2)  # a reminder must land at least this long be
 
 
 def check_portal(reader, store: Store, tg, summarize, now: datetime) -> dict:
-    """One cycle: read the portal, notify new eligible roles, send due reminders."""
+    """One cycle: read the portal, notify new eligible roles, send due reminders and last calls,
+    and flag accepted CV bullets that went stale."""
     jobs = reader.fetch_jobs()
     for job in jobs:
         store.upsert_job(job, now)
     store.mark_missing_closed({job.id for job in jobs})
 
-    sent = {"new": 0, "reminders": 0, "nudges": 0}
+    sent = {"new": 0, "reminders": 0, "nudges": 0, "stale": 0}
     for job in store.jobs_to_notify():
         if job.deadline and job.deadline <= now:
             continue
@@ -50,6 +51,8 @@ def check_portal(reader, store: Store, tg, summarize, now: datetime) -> dict:
             store.clear_reminder(job.id)
             store.log(now, job.id, "nudged")
             sent["nudges"] += 1
+
+    sent["stale"] = bullets.alert_stale(store, tg, now)
     return sent
 
 

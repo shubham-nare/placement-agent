@@ -220,6 +220,10 @@ class Store:
                               " ORDER BY id DESC LIMIT 1", (job_id,)).fetchone()
         return self._bullet_set(row) if row else None
 
+    def accepted_bullet_sets(self) -> list[dict]:
+        rows = self.db.execute("SELECT * FROM bullet_sets WHERE status = 'accepted' ORDER BY id")
+        return [self._bullet_set(r) for r in rows]
+
     def set_bullets(self, set_id: int, bullets: list[dict]) -> None:
         self.db.execute("UPDATE bullet_sets SET bullets = ? WHERE id = ?", (json.dumps(bullets), set_id))
         self.db.commit()

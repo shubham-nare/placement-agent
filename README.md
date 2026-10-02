@@ -38,6 +38,7 @@ data. It is not yet connected to a live placement portal, and the CV-building an
   becoming "led"). Otherwise the bullet falls back to the verified wording.
 - Pressing Apply sends those tailored bullets on Telegram for review, with how each one was made. You can
   accept them for the role, redo them, or put any bullet back to its verified wording.
+- If you later correct a point that accepted bullets were built from, the bot tells you once and offers a redo.
 - `/verify` on Telegram drafts a request asking a placement coordinator to verify your draft points, with the
   proof for each. You send it yourself; the agent never contacts a coordinator. Press "I've sent it", then
   record each verdict with ✅ / ❌ (❌ asks for the coordinator's note). `/points` shows the bank.

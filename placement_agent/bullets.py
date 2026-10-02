@@ -86,6 +86,31 @@ def use_verified_wording(store: Store, set_id: int, n: int, now: datetime) -> st
 
 # --- Telegram --------------------------------------------------------------------------------
 
+def alert_stale(store: Store, tg, now: datetime) -> int:
+    """Tell the student once when accepted bullets for a role they are applying to go stale.
+
+    Runs each portal-check cycle, after the points file is re-read. A set is alerted again only if a
+    further point changes. Closed roles, past deadlines and roles no longer marked Apply are skipped.
+    """
+    sent = 0
+    for bullet_set in store.accepted_bullet_sets():
+        job = store.get_job(bullet_set["job_id"])
+        decision = store.get_decision(bullet_set["job_id"])
+        if (job is None or not job.is_open or (job.deadline and job.deadline <= now)
+                or not decision or decision[0] != "apply"):
+            continue
+        stale = sorted(stale_points(store, bullet_set))
+        key = f"stale_alert:{bullet_set['id']}"
+        if not stale or json.loads(store.get_meta(key) or "[]") == stale:
+            continue
+        text, keyboard = render(job, bullet_set, store)
+        if tg.send_message(cards.STALE_ALERT_HEADING + text, keyboard):
+            store.set_meta(key, json.dumps(stale))
+            store.log(now, job.id, "bullets:stale_alert", json.dumps({"set": bullet_set["id"], "points": stale}))
+            sent += 1
+    return sent
+
+
 def on_apply(job: Job, store: Store, tg, tailor_fn: TailorFn, now: datetime) -> None:
     """After Apply: show the accepted bullets if there are any, otherwise tailor a new draft."""
     accepted = store.accepted_bullet_set(job.id)

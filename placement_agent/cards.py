@@ -15,6 +15,7 @@ BULLETS_ACCEPT, BULLETS_REDO, BULLETS_VERIFIED = "ba", "br", "bv"
 BULLETS_DRAFT = "Draft for your review. Nothing has been submitted."
 BULLETS_ACCEPTED = "✅ Accepted for this role. Nothing has been submitted."
 BULLETS_REPLACED = "Replaced by a newer draft."
+STALE_ALERT_HEADING = "<b>⚠️ Your accepted CV bullets for this role are out of date</b>\n\n"
 
 HELP_TEXT = ("<b>Commands</b>\n"
              "/verify: draft a request to verify your draft CV points, and record verdicts\n"

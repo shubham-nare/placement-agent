@@ -219,3 +219,69 @@ def test_no_verified_points_means_no_set_and_no_buttons():
 def test_bullet_buttons_fit_telegram_limit():
     keyboard = bullets.cards.bullet_buttons(10**12, [{"reworded": True}] * 5, True, True)
     assert all(len(b["callback_data"].encode()) <= 64 for row in keyboard["inline_keyboard"] for b in row)
+
+
+# --- alert when accepted bullets go stale ----------------------------------------------------
+
+class ListReader:
+    def __init__(self, jobs):
+        self.jobs = jobs
+
+    def fetch_jobs(self):
+        return self.jobs
+
+
+def check(store, tg, now=NOW, job=JOB):
+    return agent.check_portal(ListReader([job]), store, tg, lambda jd: "", now)
+
+
+def accepted_env(env):
+    store, tg = env
+    tailor_fn = ScriptedTailor(GOOD, GOOD_AGAIN)
+    check(store, tg)
+    apply(store, tg, tailor_fn)
+    agent.handle_update(press("ba:1"), store, tg, NOW)
+    return store, tg, tailor_fn
+
+
+def test_accepted_bullets_that_go_stale_are_alerted_once(env):
+    store, tg, _ = accepted_env(env)
+    assert check(store, tg)["stale"] == 0
+
+    points.revise(store, "W2", NOW, "Automated the weekly sales report with SQL, saving 5 hrs a week.")
+    assert check(store, tg)["stale"] == 1
+    text, keyboard = tg.sent[-1]
+    assert text.startswith("<b>⚠️ Your accepted CV bullets for this role are out of date</b>")
+    assert "W2 changed since these were drafted. Press Redo" in text
+    assert labels(keyboard) == ["🔁 Redo"]
+    assert json.loads(store.events("J1")[-1]["detail"]) == {"set": 1, "points": ["W2"]}
+
+    assert check(store, tg)["stale"] == 0  # same stale point: no repeat
+
+    points.revise(store, "P1", NOW, "Ran 2 A/B tests on sign-up, raising completion by 18%.")
+    assert check(store, tg)["stale"] == 1  # a further point changed
+    assert "P1, W2 changed" in tg.sent[-1][0]
+
+
+def test_redo_from_the_alert_drafts_fresh_bullets(env):
+    store, tg, tailor_fn = accepted_env(env)
+    points.revise(store, "W2", NOW, "Automated the weekly sales report with SQL, saving 6 hrs a week!")
+    points.mark_sent(store, "W2", NOW)
+    points.mark_verified(store, "W2", NOW)
+    check(store, tg)
+    agent.handle_update(press("br:1"), store, tg, NOW, tailor_fn)
+    assert tailor_fn.calls == 2 and store.get_bullet_set(2)["status"] == "proposed"
+
+
+@pytest.mark.parametrize("change", ["ignored", "closed", "past deadline"])
+def test_no_alert_for_roles_no_longer_being_applied_to(env, change):
+    store, tg, _ = accepted_env(env)
+    points.revise(store, "W2", NOW, "Automated the weekly sales report with SQL, saving 5 hrs a week.")
+    job, now = JOB, NOW
+    if change == "ignored":
+        agent.handle_update(press("i:J1", message_id=1), store, tg, NOW)
+    elif change == "closed":
+        job = Job(**{**JOB.__dict__, "is_open": False})
+    else:
+        now = JOB.deadline + timedelta(minutes=1)
+    assert check(store, tg, now=now, job=job)["stale"] == 0

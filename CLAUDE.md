@@ -40,11 +40,12 @@ matters on Telegram.
 - `placement_agent/telegram.py`: Bot API client on plain `requests`.
 - `placement_agent/cards.py`: message text and buttons. Callback data is `<action>:<job_id>[:<arg>]`, or
   `<action>:<request_id>` / `<action>:<point_id>` for verification; max 64 bytes, so point ids are capped at 40.
-- `placement_agent/agent.py`: `check_portal()` (sync, notify, reminders, last-call nudge) and
+- `placement_agent/agent.py`: `check_portal()` (sync, notify, reminders, last-call nudge, stale-bullets alert) and
   `handle_update()` (button presses, typed commands). Apply also sends tailored CV bullets when given a `tailor_fn`.
 - `placement_agent/bullets.py`: tailored bullets per role, stored as sets (proposed → accepted / replaced). Buttons:
   Looks good, Redo, #N: verified wording. A set whose point changed is stale and cannot be accepted.
-  `accepted_for(store, job_id)` is what Stage 3 builds the CV from.
+  `accepted_for(store, job_id)` is what Stage 3 builds the CV from. `alert_stale()` messages the student once when
+  an accepted set for a role they're applying to goes stale.
 - `placement_agent/portal.py`: `FixtureReader`; `PortalReader` is a stub.
 - `placement_agent/summarize.py`: JD brief via the local `claude -p` CLI, with a plain-text fallback.
 - `placement_agent/llm.py`: `ask_claude()`, the one `claude -p` call; raises `LLMError` so callers fall back.

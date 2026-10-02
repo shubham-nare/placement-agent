@@ -75,7 +75,7 @@ def test_ineligible_closed_and_expired_jobs_are_not_notified(env):
     store, tg = env
     jobs = [make_job("A", eligible=False), make_job("B", is_open=False),
             make_job("C", deadline=NOW - timedelta(hours=1))]
-    assert run_check(store, tg, jobs) == {"new": 0, "reminders": 0, "nudges": 0}
+    assert run_check(store, tg, jobs) == {"new": 0, "reminders": 0, "nudges": 0, "stale": 0}
     assert tg.sent == []
 
 
@@ -108,7 +108,7 @@ def test_ignore_stops_reminders_and_nudges(env):
     agent.handle_update(press("i:J1"), store, tg, NOW)
     later = NOW + timedelta(hours=27)
     sent = run_check(store, tg, [make_job(deadline=NOW + timedelta(hours=30))], now=later)
-    assert sent == {"new": 0, "reminders": 0, "nudges": 0}
+    assert sent == {"new": 0, "reminders": 0, "nudges": 0, "stale": 0}
 
 
 def test_remind_later_shows_options_then_reminds_when_due(env):
