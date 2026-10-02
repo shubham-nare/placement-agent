@@ -1,0 +1,8 @@
+Associate Product Manager - Sample Consumer Tech Co (made-up test data)
+
+You will work with design and engineering to ship consumer features. You will write PRDs, run user
+research and A/B tests, and track funnel metrics such as sign-up completion and retention. You will
+work closely with the analytics team to size opportunities using SQL.
+
+We look for structured problem solving, SQL, comfort with experiments and data, and comfort with AI
+tools. Prior experience talking to users and turning feedback into product changes is a plus.

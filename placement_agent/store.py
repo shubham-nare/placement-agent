@@ -9,7 +9,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from .models import Job, from_iso, to_iso
+from .models import Job, Point, from_iso, to_iso
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -33,6 +33,15 @@ CREATE TABLE IF NOT EXISTS events (
     ts TEXT NOT NULL, job_id TEXT, type TEXT NOT NULL, detail TEXT
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS points (
+    id TEXT PRIMARY KEY,
+    section TEXT NOT NULL,
+    text TEXT NOT NULL,
+    proof TEXT,
+    status TEXT NOT NULL,            -- draft | sent | verified | refuted
+    note TEXT,                       -- coordinator's note on the latest verdict
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -145,6 +154,34 @@ class Store:
         self.db.execute("UPDATE decisions SET remind_at = NULL WHERE job_id = ?", (job_id,))
         self.db.commit()
 
+    # --- points bank ----------------------------------------------------------
+    # Status rules live in points.py; these methods only read and write rows.
+
+    def get_point(self, point_id: str) -> Point | None:
+        row = self.db.execute("SELECT * FROM points WHERE id = ?", (point_id,)).fetchone()
+        return self._point(row) if row else None
+
+    def list_points(self, status: str | None = None) -> list[Point]:
+        if status:
+            rows = self.db.execute("SELECT * FROM points WHERE status = ? ORDER BY rowid", (status,))
+        else:
+            rows = self.db.execute("SELECT * FROM points ORDER BY rowid")
+        return [self._point(r) for r in rows]
+
+    def save_point(self, point: Point, now: datetime) -> None:
+        self.db.execute(
+            "INSERT INTO points (id, section, text, proof, status, note, updated_at) VALUES (?,?,?,?,?,?,?)"
+            " ON CONFLICT(id) DO UPDATE SET section=excluded.section, text=excluded.text,"
+            " proof=excluded.proof, status=excluded.status, note=excluded.note,"
+            " updated_at=excluded.updated_at",
+            (point.id, point.section, point.text, point.proof, point.status, point.note, to_iso(now)))
+        self.db.commit()
+
+    def point_events(self, point_id: str) -> list[sqlite3.Row]:
+        """Events about one point. They carry no job, so the point id sits in `detail`."""
+        rows = self.db.execute("SELECT * FROM events WHERE type LIKE 'point:%' ORDER BY id")
+        return [r for r in rows if json.loads(r["detail"] or "{}").get("point") == point_id]
+
     # --- misc -----------------------------------------------------------------
 
     def log(self, now: datetime, job_id: str | None, type_: str, detail: str | None = None) -> None:
@@ -165,6 +202,11 @@ class Store:
         self.db.execute("INSERT INTO meta (key, value) VALUES (?,?)"
                         " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
         self.db.commit()
+
+    @staticmethod
+    def _point(row: sqlite3.Row) -> Point:
+        return Point(id=row["id"], section=row["section"], text=row["text"], proof=row["proof"] or "",
+                     status=row["status"], note=row["note"] or "")
 
     @staticmethod
     def _job(row: sqlite3.Row) -> Job:

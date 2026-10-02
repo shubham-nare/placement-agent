@@ -28,6 +28,22 @@ class Job:
     extra: dict = field(default_factory=dict)  # other portal fields, shown as-is
 
 
+@dataclass
+class Point:
+    """One master CV fact in the points bank.
+
+    `status` is draft | sent | verified | refuted (see `points.py`). Only a
+    `verified` point may feed a CV. `note` is the coordinator's latest remark.
+    """
+
+    id: str
+    section: str  # e.g. "Work experience", "Projects", "Positions of responsibility"
+    text: str
+    proof: str = ""  # where the evidence is, e.g. "Internship certificate"
+    status: str = "draft"
+    note: str = ""
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 

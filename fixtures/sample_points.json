@@ -1,0 +1,58 @@
+[
+  {
+    "id": "W1",
+    "section": "Work experience",
+    "text": "Summer intern at a sample fintech startup: built a churn model in Python that lifted campaign precision from 77% to 98% and cut spend by ~35%.",
+    "proof": "Internship certificate and manager's email (made-up test data)",
+    "status": "verified"
+  },
+  {
+    "id": "W2",
+    "section": "Work experience",
+    "text": "Automated the weekly sales report with SQL and Google Sheets, saving the ops team 6 hrs a week across 4 regional teams.",
+    "proof": "Manager's email (made-up test data)",
+    "status": "verified"
+  },
+  {
+    "id": "W3",
+    "section": "Work experience",
+    "text": "Led a 10-week analytics internship project on rider retention for a sample mobility company.",
+    "proof": "Internship certificate (made-up test data)",
+    "status": "refuted",
+    "note": "Certificate says 8 weeks, not 10."
+  },
+  {
+    "id": "P1",
+    "section": "Projects",
+    "text": "Built a course-review web app used by 1,200+ students in its first semester; ran 3 A/B tests on sign-up, raising completion by 18%.",
+    "proof": "Analytics screenshot (made-up test data)",
+    "status": "verified"
+  },
+  {
+    "id": "P2",
+    "section": "Projects",
+    "text": "Interviewed 25 hostel residents and redesigned the mess feedback form, doubling weekly responses.",
+    "proof": "Hostel council letter (made-up test data)",
+    "status": "verified"
+  },
+  {
+    "id": "P3",
+    "section": "Projects",
+    "text": "Fine-tuned a small language model to tag skills in job descriptions with 91% accuracy.",
+    "status": "draft"
+  },
+  {
+    "id": "P4",
+    "section": "Projects",
+    "text": "Wrote PRDs for 2 features of a campus food-ordering app with 3,000 monthly orders.",
+    "proof": "Course project report (made-up test data)",
+    "status": "sent"
+  },
+  {
+    "id": "R1",
+    "section": "Positions of responsibility",
+    "text": "Sponsorship head, sample tech fest: raised Rs 4.5 lakh from 12 sponsors, 30% more than the previous year.",
+    "proof": "Fest accounts statement (made-up test data)",
+    "status": "verified"
+  }
+]
