@@ -1,9 +1,10 @@
+import json
 from datetime import datetime, timedelta
 
 import pytest
 
-from placement_agent import agent, cards
-from placement_agent.models import IST, Job
+from placement_agent import agent, cards, points, tailor
+from placement_agent.models import IST, Job, Point
 from placement_agent.portal import FixtureReader
 from placement_agent.store import Store
 
@@ -74,7 +75,7 @@ def test_ineligible_closed_and_expired_jobs_are_not_notified(env):
     store, tg = env
     jobs = [make_job("A", eligible=False), make_job("B", is_open=False),
             make_job("C", deadline=NOW - timedelta(hours=1))]
-    assert run_check(store, tg, jobs) == {"new": 0, "reminders": 0, "nudges": 0}
+    assert run_check(store, tg, jobs) == {"new": 0, "reminders": 0, "nudges": 0, "stale": 0}
     assert tg.sent == []
 
 
@@ -107,7 +108,7 @@ def test_ignore_stops_reminders_and_nudges(env):
     agent.handle_update(press("i:J1"), store, tg, NOW)
     later = NOW + timedelta(hours=27)
     sent = run_check(store, tg, [make_job(deadline=NOW + timedelta(hours=30))], now=later)
-    assert sent == {"new": 0, "reminders": 0, "nudges": 0}
+    assert sent == {"new": 0, "reminders": 0, "nudges": 0, "stale": 0}
 
 
 def test_remind_later_shows_options_then_reminds_when_due(env):
@@ -216,3 +217,100 @@ def test_fixture_reader_loads_sample_jobs():
     jobs = FixtureReader("fixtures/sample_jobs.json").fetch_jobs()
     assert [j.id for j in jobs] == ["S101", "S102", "S103"]
     assert jobs[0].deadline.tzinfo is not None and jobs[2].eligible is False
+
+
+# --- Apply sends tailored CV bullets ---------------------------------------------------------
+
+VERIFIED = Point("P1", "Projects", "Ran 3 A/B tests on sign-up, raising completion by 18%.", status="verified")
+UNVERIFIED = Point("P9", "Projects", "Fine-tuned a model to 91% accuracy.", status="draft")
+
+
+def bank_store(*pts):
+    store = Store()
+    points.import_points(store, list(pts), NOW)
+    return store
+
+
+def tailor_with(llm=None):
+    return lambda jd, bank: tailor.tailor(jd, bank, llm)
+
+
+def test_apply_sends_tailored_bullets_for_review_and_logs_them():
+    store, tg = bank_store(VERIFIED, UNVERIFIED), FakeTelegram()
+    run_check(store, tg, [make_job(role="APM <Growth>")])
+    llm = lambda prompt: json.dumps([{"id": "P1", "bullet": "Ran 3 A/B tests on sign-up, lifting completion 18%"}])
+    agent.handle_update(press("a:J1"), store, tg, NOW, tailor_with(llm))
+
+    assert store.get_decision("J1") == ("apply", None)
+    text, keyboard = tg.sent[-1]
+    assert "CV bullets for APM &lt;Growth&gt;" in text and "Nothing has been submitted" in text
+    assert "1. [Projects] Ran 3 A/B tests on sign-up, lifting completion 18%" in text
+    assert "P1: reworded" in text
+    assert "91%" not in text  # unverified points never reach the message
+    assert labels(keyboard) == ["✅ Looks good", "🔁 Redo", "#1: verified wording"]
+    assert [e["type"] for e in store.events("J1")][-2:] == ["decision:apply", "tailored"]
+    assert json.loads(store.events("J1")[-1]["detail"]) == {"set": 1, "reworded": ["P1"], "verified_text": []}
+
+
+def test_bullets_that_fail_the_fact_check_reach_telegram_in_verified_wording():
+    store, tg = bank_store(VERIFIED), FakeTelegram()
+    run_check(store, tg, [make_job()])
+    llm = ScriptedLLM(json.dumps([{"id": "P1", "bullet": "Ran 5 A/B tests"}]), "Ran 6 A/B tests")
+    agent.handle_update(press("a:J1"), store, tg, NOW, tailor_with(llm))
+    text = tg.sent[-1][0]
+    assert f"1. [Projects] {VERIFIED.text}" in text
+    assert "P1: fell back to verified text; draft 1: not in the verified point: 5" in text
+
+
+def test_apply_with_no_verified_points_says_so():
+    store, tg = bank_store(UNVERIFIED), FakeTelegram()
+    run_check(store, tg, [make_job()])
+    agent.handle_update(press("a:J1"), store, tg, NOW, tailor_with())
+    assert "no verified points to tailor from" in tg.sent[-1][0]
+
+
+def test_apply_without_jd_text_does_not_tailor():
+    store, tg = bank_store(VERIFIED), FakeTelegram()
+    run_check(store, tg, [make_job(jd_text="")])
+    calls = []
+    agent.handle_update(press("a:J1"), store, tg, NOW, lambda jd, bank: calls.append(jd))
+    assert calls == [] and "no JD text" in tg.sent[-1][0]
+    assert store.events("J1")[-1]["type"] == "tailor:skipped"
+
+
+def test_tailoring_crash_keeps_the_decision_and_tells_the_student():
+    store, tg = bank_store(VERIFIED), FakeTelegram()
+    run_check(store, tg, [make_job()])
+
+    def broken(jd, bank):
+        raise RuntimeError("boom")
+
+    agent.handle_update(press("a:J1"), store, tg, NOW, broken)
+    assert store.get_decision("J1") == ("apply", None)
+    assert "could not draft CV bullets" in tg.sent[-1][0]
+    assert store.events("J1")[-1]["type"] == "tailor:failed"
+
+
+@pytest.mark.parametrize("data", ["i:J1", "l:J1", "r:J1:3h"])
+def test_only_apply_triggers_tailoring(data):
+    store, tg = bank_store(VERIFIED), FakeTelegram()
+    run_check(store, tg, [make_job()])
+    calls = []
+    agent.handle_update(press(data), store, tg, NOW, lambda jd, bank: calls.append(jd))
+    assert calls == [] and len(tg.sent) == 1
+
+
+def test_apply_on_a_closed_role_does_not_tailor():
+    store, tg = bank_store(VERIFIED), FakeTelegram()
+    run_check(store, tg, [make_job(deadline=NOW + timedelta(hours=5))])
+    already_sent, calls = len(tg.sent), []
+    agent.handle_update(press("a:J1"), store, tg, NOW + timedelta(hours=6), lambda jd, bank: calls.append(jd))
+    assert calls == [] and len(tg.sent) == already_sent
+
+
+class ScriptedLLM:
+    def __init__(self, *answers):
+        self.answers = list(answers)
+
+    def __call__(self, prompt):
+        return self.answers.pop(0)

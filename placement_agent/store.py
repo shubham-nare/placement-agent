@@ -9,7 +9,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from .models import Job, from_iso, to_iso
+from .models import Job, Point, from_iso, to_iso
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -33,6 +33,31 @@ CREATE TABLE IF NOT EXISTS events (
     ts TEXT NOT NULL, job_id TEXT, type TEXT NOT NULL, detail TEXT
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS points (
+    id TEXT PRIMARY KEY,
+    section TEXT NOT NULL,
+    text TEXT NOT NULL,
+    proof TEXT,
+    status TEXT NOT NULL,            -- draft | sent | verified | refuted
+    note TEXT,                       -- coordinator's note on the latest verdict
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bullet_sets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL REFERENCES jobs(id),
+    created_at TEXT NOT NULL,
+    accepted_at TEXT,
+    status TEXT NOT NULL,            -- proposed | accepted | replaced
+    bullets TEXT NOT NULL,           -- JSON: [{point, section, text, reworded, source, how}]
+    notes TEXT NOT NULL              -- JSON: tailoring notes
+);
+CREATE TABLE IF NOT EXISTS verify_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    closed_at TEXT,
+    outcome TEXT,                    -- sent | dismissed
+    points TEXT NOT NULL             -- JSON: the points exactly as shown in the request
+);
 """
 
 
@@ -145,6 +170,97 @@ class Store:
         self.db.execute("UPDATE decisions SET remind_at = NULL WHERE job_id = ?", (job_id,))
         self.db.commit()
 
+    # --- points bank ----------------------------------------------------------
+    # Status rules live in points.py; these methods only read and write rows.
+
+    def get_point(self, point_id: str) -> Point | None:
+        row = self.db.execute("SELECT * FROM points WHERE id = ?", (point_id,)).fetchone()
+        return self._point(row) if row else None
+
+    def list_points(self, status: str | None = None) -> list[Point]:
+        if status:
+            rows = self.db.execute("SELECT * FROM points WHERE status = ? ORDER BY rowid", (status,))
+        else:
+            rows = self.db.execute("SELECT * FROM points ORDER BY rowid")
+        return [self._point(r) for r in rows]
+
+    def save_point(self, point: Point, now: datetime) -> None:
+        self.db.execute(
+            "INSERT INTO points (id, section, text, proof, status, note, updated_at) VALUES (?,?,?,?,?,?,?)"
+            " ON CONFLICT(id) DO UPDATE SET section=excluded.section, text=excluded.text,"
+            " proof=excluded.proof, status=excluded.status, note=excluded.note,"
+            " updated_at=excluded.updated_at",
+            (point.id, point.section, point.text, point.proof, point.status, point.note, to_iso(now)))
+        self.db.commit()
+
+    def point_events(self, point_id: str) -> list[sqlite3.Row]:
+        """Events about one point. They carry no job, so the point id sits in `detail`."""
+        rows = self.db.execute("SELECT * FROM events WHERE type LIKE 'point:%' ORDER BY id")
+        return [r for r in rows if json.loads(r["detail"] or "{}").get("point") == point_id]
+
+    # --- tailored bullet sets --------------------------------------------------
+    # One row per tailoring run for a job. Rules live in bullets.py.
+
+    def create_bullet_set(self, job_id: str, bullets: list[dict], notes: list[str], now: datetime) -> int:
+        """Add a proposed set; any older proposed set for the job is replaced by it."""
+        self.db.execute("UPDATE bullet_sets SET status = 'replaced' WHERE job_id = ? AND status = 'proposed'",
+                        (job_id,))
+        cur = self.db.execute(
+            "INSERT INTO bullet_sets (job_id, created_at, status, bullets, notes) VALUES (?,?,?,?,?)",
+            (job_id, to_iso(now), "proposed", json.dumps(bullets), json.dumps(notes)))
+        self.db.commit()
+        return cur.lastrowid
+
+    def get_bullet_set(self, set_id: int) -> dict | None:
+        row = self.db.execute("SELECT * FROM bullet_sets WHERE id = ?", (set_id,)).fetchone()
+        return self._bullet_set(row) if row else None
+
+    def accepted_bullet_set(self, job_id: str) -> dict | None:
+        row = self.db.execute("SELECT * FROM bullet_sets WHERE job_id = ? AND status = 'accepted'"
+                              " ORDER BY id DESC LIMIT 1", (job_id,)).fetchone()
+        return self._bullet_set(row) if row else None
+
+    def accepted_bullet_sets(self) -> list[dict]:
+        rows = self.db.execute("SELECT * FROM bullet_sets WHERE status = 'accepted' ORDER BY id")
+        return [self._bullet_set(r) for r in rows]
+
+    def set_bullets(self, set_id: int, bullets: list[dict]) -> None:
+        self.db.execute("UPDATE bullet_sets SET bullets = ? WHERE id = ?", (json.dumps(bullets), set_id))
+        self.db.commit()
+
+    def accept_bullet_set(self, set_id: int, now: datetime) -> None:
+        """Mark a set accepted; the job's previously accepted set, if any, is replaced."""
+        job_id = self.db.execute("SELECT job_id FROM bullet_sets WHERE id = ?", (set_id,)).fetchone()["job_id"]
+        self.db.execute("UPDATE bullet_sets SET status = 'replaced' WHERE job_id = ? AND status = 'accepted'",
+                        (job_id,))
+        self.db.execute("UPDATE bullet_sets SET status = 'accepted', accepted_at = ? WHERE id = ?",
+                        (to_iso(now), set_id))
+        self.db.commit()
+
+    def replace_bullet_set(self, set_id: int) -> None:
+        self.db.execute("UPDATE bullet_sets SET status = 'replaced' WHERE id = ?", (set_id,))
+        self.db.commit()
+
+    # --- verification requests -----------------------------------------------
+
+    def create_verify_request(self, snapshot: list[dict], now: datetime) -> int:
+        cur = self.db.execute("INSERT INTO verify_requests (created_at, points) VALUES (?, ?)",
+                              (to_iso(now), json.dumps(snapshot)))
+        self.db.commit()
+        return cur.lastrowid
+
+    def get_verify_request(self, request_id: int) -> dict | None:
+        row = self.db.execute("SELECT * FROM verify_requests WHERE id = ?", (request_id,)).fetchone()
+        if not row:
+            return None
+        return {"id": row["id"], "created_at": from_iso(row["created_at"]), "outcome": row["outcome"],
+                "closed_at": from_iso(row["closed_at"]), "points": json.loads(row["points"])}
+
+    def close_verify_request(self, request_id: int, outcome: str, now: datetime) -> None:
+        self.db.execute("UPDATE verify_requests SET outcome = ?, closed_at = ? WHERE id = ?",
+                        (outcome, to_iso(now), request_id))
+        self.db.commit()
+
     # --- misc -----------------------------------------------------------------
 
     def log(self, now: datetime, job_id: str | None, type_: str, detail: str | None = None) -> None:
@@ -165,6 +281,17 @@ class Store:
         self.db.execute("INSERT INTO meta (key, value) VALUES (?,?)"
                         " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
         self.db.commit()
+
+    @staticmethod
+    def _bullet_set(row: sqlite3.Row) -> dict:
+        return {"id": row["id"], "job_id": row["job_id"], "status": row["status"],
+                "created_at": from_iso(row["created_at"]), "accepted_at": from_iso(row["accepted_at"]),
+                "bullets": json.loads(row["bullets"]), "notes": json.loads(row["notes"])}
+
+    @staticmethod
+    def _point(row: sqlite3.Row) -> Point:
+        return Point(id=row["id"], section=row["section"], text=row["text"], proof=row["proof"] or "",
+                     status=row["status"], note=row["note"] or "")
 
     @staticmethod
     def _job(row: sqlite3.Row) -> Job:
