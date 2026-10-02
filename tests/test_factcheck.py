@@ -1,6 +1,6 @@
 import pytest
 
-from placement_agent.factcheck import extract_numbers, unsupported
+from placement_agent.factcheck import extract_numbers, unsupported, unsupported_claims
 
 
 def nums(text):
@@ -73,3 +73,49 @@ def test_number_may_come_from_any_of_the_given_sources():
 def test_plain_words_are_not_numbers():
     assert [n.text for n in extract_numbers("One of the A/B team leads; often onsite")] == []
     assert nums("Hired 2 HR interns") == [("2", "", False, False)]  # "HR" is not hours
+
+
+# --- names and claims ------------------------------------------------------------------------
+
+REPORT = "Helped the ops team automate the weekly sales report with SQL and Google Sheets, saving 6 hrs a week."
+
+
+@pytest.mark.parametrize("draft, bad", [
+    ("Automated weekly sales reporting in Tableau and SQL", ["Tableau"]),           # new tool, capitalised
+    ("Automated the weekly sales report in python", ["python"]),                    # known tool, any case
+    ("Python automation: saved the ops team 6 hrs a week", ["Python"]),             # known tool at sentence start
+    ("Automated the sales report for Flipkart's ops team", ["Flipkart"]),           # new company
+    ("Automated the sales report with PowerBI", ["PowerBI"]),                       # mixed case
+    ("Led the ops team to automate the weekly sales report", ["led (leadership)"]),  # helped -> led
+    ("Single-handedly automated the weekly sales report", ["single-handedly (sole credit)"]),
+    ("Won an award for automating the weekly report", ["won (award or rank)", "award (award or rank)"]),
+    ("Built the first automated sales report on campus", ["first (superlative)"]),
+])
+def test_new_names_and_stronger_claims_are_returned(draft, bad):
+    assert unsupported_claims(draft, REPORT) == bad
+
+
+@pytest.mark.parametrize("draft, source", [
+    ("Automated the weekly sales report with SQL, saving 6 hrs a week", REPORT),
+    ("Built reports in Google Sheet and sql", REPORT),                     # plural and case differences
+    ("Streamlined weekly reporting; saved the ops team 6 hrs", REPORT),   # ordinary verbs at sentence start
+    ("Ran 3 A/B tests on the sign-up flow", "ran 3 A/B tests on sign-up"),
+    ("Led sponsorship for the tech fest", "Sponsorship head, sample tech fest"),  # same claim class
+    ("Ranked in the top 5 of 200 teams", "Ranked 4th of 200 teams, among the top 5"),
+])
+def test_rewording_without_new_names_or_claims_passes(draft, source):
+    assert unsupported_claims(draft, source) == []
+
+
+def test_flipped_direction_is_returned():
+    assert unsupported_claims("Reduced sign-up completion by 18%", "Raised sign-up completion by 18%") == [
+        "reduced (the point says it went up)"]
+    assert unsupported_claims("Increased load time by 2 sec", "Cut load time by 2 sec") == [
+        "increased (the point says it went down)"]
+    # A point that moves things both ways cannot be checked this way, so nothing is flagged.
+    assert unsupported_claims("Cut churn, lifted precision", "Lifted precision and cut spend") == []
+
+
+def test_job_description_is_not_a_source():
+    # The JD asking for Tableau is exactly why a draft might add it; only the verified point counts.
+    assert unsupported_claims("Built dashboards in Tableau", "Built dashboards in Google Sheets") == ["Tableau"]

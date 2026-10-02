@@ -1,8 +1,8 @@
 """Tailors CV bullets to a JD from the verified-points bank.
 
 The LLM picks the points most relevant to the JD and rewords each into one line of at most
-124 characters, Context -> Action -> Result. Every draft goes through the fact check and the
-length limit. A failing draft gets one retry; if that fails too, the bullet falls back to the
+124 characters, Context -> Action -> Result. Every draft goes through the fact check (numbers,
+then names and claims) and the length limit. A failing draft gets one retry; if that fails too, the bullet falls back to the
 point's verified text. Only `verified` points are ever offered to the LLM or shipped.
 
 If the LLM is unavailable or its answer cannot be read, the points are ranked by word overlap
@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .factcheck import unsupported
+from .factcheck import unsupported, unsupported_claims
 from .llm import LLMError
 from .models import Point
 
@@ -32,7 +32,8 @@ Below are the student's verified CV points, each with an id. Pick the {count} po
 Rules for each line:
 - At most {max_chars} characters. Context -> Action -> Result. Start with a strong past-tense verb.
 - Use only facts stated in that one point. Keep every number exactly as written, with its unit and any "~" or "+". You may leave a number out. Never add, change or round a number.
-- Do not add tools, names, results or claims the point does not state.
+- Do not add tools, names, results or claims the point does not state. Do not upgrade the student's role
+  (e.g. "helped" to "led"), add sole credit, awards or superlatives, or flip a direction ("increased"/"reduced").
 - Plain text, no markdown.
 
 Reply with JSON only, no commentary: [{{"id": "<point id>", "bullet": "<line>"}}, ...]
@@ -49,6 +50,7 @@ RETRY_PROMPT = """Rewrite this CV line. The previous draft was rejected: {reason
 Rules:
 - At most {max_chars} characters. Context -> Action -> Result. Start with a strong past-tense verb.
 - Use only facts in the source point. Keep every number exactly as written, with its unit and any "~" or "+". You may leave a number out. Never add, change or round a number.
+- Do not add tools, names or claims, and do not make the student's role sound bigger than the point says.
 - Plain text, no markdown, no quotes.
 
 Reply with the line only.
@@ -94,6 +96,9 @@ def check_draft(draft: str, point: Point) -> str:
     bad = unsupported(draft, point.text)
     if bad:
         problems.append("not in the verified point: " + ", ".join(bad))
+    claims = unsupported_claims(draft, point.text)
+    if claims:
+        problems.append("names or claims not in the verified point: " + ", ".join(claims))
     return "; ".join(problems)
 
 

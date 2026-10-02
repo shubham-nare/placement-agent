@@ -2,6 +2,55 @@
 
 To be folded back into the owner's `CONTEXT.md`.
 
+## 2026-10-02: The fact check now covers names and claims, not just numbers
+
+### What was built
+
+`factcheck.unsupported_claims(bullet, sources)` is a pure function with no LLM. `tailor.check_draft()`
+runs it after the number check. A draft that fails gets the usual one retry, which is told what was
+wrong, and then falls back to verified wording.
+
+- **Names and tools.** These words must appear in the source point. Case is ignored and a plural "s"
+  is allowed either way. A word counts as a name if it is:
+  - capitalised mid-sentence (Tableau, Flipkart);
+  - all caps or mixed case anywhere (SQL, PowerBI, A/B);
+  - a known tool in any case or position (`python`, "Python automation: ..."). There is a list of
+    about 120 tools in `TOOLS`.
+
+  A capitalised word at the start of a sentence (also after `:` `;` `—` `(`) is treated as an ordinary
+  word, so "Streamlined ..." passes.
+- **Bigger claims.** There are four word classes: leadership (led, headed, managed, founded,
+  mentored, ...), sole credit (single-handedly, independently, ...), award or rank (won, award, ranked,
+  ...) and superlative (first, only, best, top, largest, ...). A draft may use a word from a class only
+  if the source uses some word from that class. So "helped" → "led" fails, and
+  "Sponsorship head" → "Led sponsorship" passes.
+- **Direction.** "reduced" is flagged when the point only says things went up, and the reverse.
+  A point that moves things both ways ("lifted precision and cut spend") can't be checked this way,
+  so nothing is flagged.
+- The JD is never a source. A JD asking for Tableau doesn't let a bullet mention Tableau.
+- The pick and retry prompts now say the same thing explicitly.
+- 19 new tests; 110 pass.
+
+### Results
+
+- No false alarms. The 8 sample points pass against themselves, and so do all 6 real LLM drafts from
+  earlier runs.
+- Two live `claude` runs: one on the sample JD, and one on a made-up JD that asks for Tableau, Power BI,
+  team leadership and "award-winning" analysts. In both, 3-4 of 5 bullets were reworded and none were
+  flagged. With the stricter prompt the model didn't take the bait, so the check didn't need to catch
+  anything live. The tests cover the catching.
+
+### Open
+
+1. **A new ordinary word at the start of a sentence is not checked.** "Fintech intern: built ..." passes
+   even if the point never says "fintech". Catching it would need a dictionary or a list of allowed
+   verbs, and that would reject a lot of harmless rewording.
+2. **Lowercase domain words aren't checked**, e.g. "for a B2C app" when the point says "app". Only
+   names, tools and the four claim classes are.
+3. **Some qualifiers aren't caught.** "over 500" still passes against "500", and direction is only
+   caught as a plain contradiction.
+4. **`TOOLS` and the claim classes are hand-made lists.** Add to them when a real slip gets through.
+
 ## 2026-10-02: Apply now sends tailored CV bullets
 
 ### What was built
@@ -102,14 +151,11 @@ To be folded back into the owner's `CONTEXT.md`.
 
 ### Open questions and known limits
 
-1. **Only numbers are checked.** A reworded bullet could still add a non-numeric claim, like a tool name
-   ("Tableau"), a company, "led" instead of "helped", or an outcome word. Rule 3 says every claim must trace
-   to a verified point. Options: an allowlist check on capitalised words and tool names against the
-   source, or a second LLM "entailment" pass. The second option would itself need a deterministic
-   backstop.
+1. ~~**Only numbers are checked.**~~ Done: `unsupported_claims()` now checks names, tools and claim
+   classes (see the entry above).
 2. **Qualifier words other than `~`, `about`, `around`, `roughly`, `nearly`, `almost` are not
-   understood.** For example, "over 500" against a source "500" passes. Direction words also pass:
-   "reduced 35%" against "increased 35%".
+   understood.** For example, "over 500" against a source "500" passes. Direction words also passed:
+   "reduced 35%" against "increased 35%". The plain contradiction case is now caught (see above).
 3. **Unitless numbers match by value only.** "4 teams" would match a source "4 regions". This only
    matters if the source has the same number in another sense.
 4. **Should a JSON import be able to mark a point `verified`?** Right now it can, for new ids only.

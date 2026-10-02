@@ -1,6 +1,9 @@
-"""Checks that every number in a tailored bullet comes from the verified point(s) it was built from.
+"""Checks that a tailored bullet states nothing its verified point(s) do not.
 
-Pure functions, no LLM. A number is compared by value, unit and qualifier:
+Pure functions, no LLM. `unsupported()` checks numbers; `unsupported_claims()` (further down)
+checks names, tools and claim words.
+
+A number is compared by value, unit and qualifier:
 
 - Value: thousands separators (1,200 and 1,20,000), scale words (15K, 4.5 lakh, 2M, 1.2 Cr) and
   number words (three, twenty) are normalised, so "15K" matches "15,000" and "doubled" matches "2x".
@@ -142,3 +145,101 @@ def _spread_ranges(text: str, nums: list[Num]) -> None:
             high.unit = low.unit
         if low.approx:
             high.approx = True
+
+
+# --- Claims other than numbers ---------------------------------------------------------------
+#
+# `unsupported_claims(bullet, sources)` catches the non-numeric ways a rewording can add a fact:
+#
+# - Names and tools: a word the bullet treats as a name (capitalised mid-sentence, all caps or
+#   mixed case like "SQL" or "PowerBI", or a known tool name in any case) must appear in a source.
+#   A capitalised word at the start of a sentence is taken as an ordinary word ("Built"), unless it
+#   is a known tool.
+# - Stronger claims: a bullet may not use a word from a claim class (leadership, sole credit,
+#   award or rank, superlative) when no source uses a word from that same class. So "helped" may
+#   not become "led", but "Sponsorship head" may become "Led sponsorship".
+# - Direction: a bullet may not say "reduced" when the sources only say "increased", or the reverse.
+#
+# All of this is deliberately strict. A false alarm only makes the bullet fall back to verified wording.
+
+TOOLS = set("""
+python sql excel tableau powerbi looker metabase qlik java javascript typescript react angular vue node
+nodejs django flask fastapi pandas numpy scipy scikit-learn sklearn tensorflow pytorch keras xgboost
+spark pyspark hadoop hive kafka airflow dbt snowflake bigquery redshift databricks aws gcp azure docker
+kubernetes terraform linux git github gitlab jira confluence notion figma miro mixpanel amplitude
+clevertap segment hubspot salesforce matlab simulink solidworks autocad ansys labview arduino
+raspberry c++ c# golang rust kotlin swift flutter firebase mongodb postgres postgresql mysql redis
+elasticsearch graphql langchain openai chatgpt gpt llm llms opencv selenium playwright postman
+""".split())
+NOT_NAMES = {"I", "Rs", "INR", "USD", "LPA", "Cr", "K", "M", "L"}
+
+CLAIM_CLASSES = {
+    "leadership": set("""lead leads led leading leader leaders leadership head heads headed heading
+        spearhead spearheaded spearheading owned owner owners ownership direct directed directing director
+        manage managed managing manager managers supervise supervised supervising supervisor oversee
+        oversaw overseeing founded founder founders co-founded cofounded co-founder cofounder chair
+        chaired chairing captain captained president mentor mentored mentoring""".split()),
+    "sole credit": set("""solely single-handedly singlehandedly independently alone sole solo
+        unassisted personally""".split()),
+    "award or rank": set("""won win wins winner winners winning award awards awarded prize prizes medal
+        medals medalist champion champions championship finalist finalists ranked rank topper topped
+        honoured honored recognised recognized""".split()),
+    "superlative": set("""first only largest biggest fastest highest best top record record-breaking
+        unique most all-time""".split()),
+}
+UP = set("""increase increased increasing raise raised raising grew grow growing boost boosted boosting
+    improve improved improving lift lifted lifting doubled tripled higher rose gained accelerated expanded""".split())
+DOWN = set("""reduce reduced reducing cut cutting decrease decreased decreasing lower lowered lowering fewer
+    less drop dropped shrank slashed trimmed declined minimised minimized""".split())
+
+TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+#]*(?:[./&-][A-Za-z0-9+#]+)*")
+WORD_RE = re.compile(r"[a-z]+(?:-[a-z]+)*")
+SENTENCE_BREAK = ".:;!?—–|("
+
+
+def unsupported_claims(bullet: str, sources: str | list[str]) -> list[str]:
+    """Names and claim words in `bullet` that no source backs, e.g. ["Tableau", "led (leadership)"]."""
+    if isinstance(sources, str):
+        sources = [sources]
+    source_text = "\n".join(sources)
+    found = [n for n in _names(bullet) if not _mentions(source_text, n)]
+
+    bullet_words, source_words = _words(bullet), _words(source_text)
+    for label, words in CLAIM_CLASSES.items():
+        if not words & source_words:
+            found += [f"{w} ({label})" for w in _in_order(bullet, words & bullet_words)]
+    if bullet_words & DOWN and source_words & UP and not source_words & DOWN:
+        found += [f"{w} (the point says it went up)" for w in _in_order(bullet, bullet_words & DOWN)]
+    if bullet_words & UP and source_words & DOWN and not source_words & UP:
+        found += [f"{w} (the point says it went down)" for w in _in_order(bullet, bullet_words & UP)]
+    return list(dict.fromkeys(found))
+
+
+def _names(text: str) -> list[str]:
+    names = []
+    for m in TOKEN_RE.finditer(text):
+        token = m.group()
+        if token in NOT_NAMES or any(c.isdigit() for c in token):
+            continue  # numbers and letter-digit tokens are the number check's job
+        before = text[:m.start()].rstrip(" \t\"'“‘[")
+        starts_sentence = not before or before[-1] in SENTENCE_BREAK
+        mixed_case = any(c.isupper() for c in token[1:])
+        if (mixed_case or token.lower() in TOOLS
+                or (token[0].isupper() and not starts_sentence)):
+            names.append(token)
+    return names
+
+
+def _mentions(source_text: str, name: str) -> bool:
+    """Case-insensitive whole-word match, allowing a plural "s" either way."""
+    stem = name[:-1] if name.lower().endswith("s") and len(name) > 3 else name
+    pattern = rf"(?<![A-Za-z0-9]){re.escape(stem)}s?(?![A-Za-z0-9])"
+    return re.search(pattern, source_text, re.IGNORECASE) is not None
+
+
+def _words(text: str) -> set[str]:
+    return set(WORD_RE.findall(text.lower()))
+
+
+def _in_order(text: str, words: set[str]) -> list[str]:
+    return sorted(words, key=lambda w: re.search(rf"(?<![a-z-]){re.escape(w)}(?![a-z-])", text.lower()).start())

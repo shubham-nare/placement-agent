@@ -34,7 +34,8 @@ connected to a live placement portal, and the verification-request and apply ste
 - Every notification and button press is logged to SQLite.
 - A bank of CV points, each verified once by a coordinator (draft → sent → verified / refuted).
 - CV bullets tailored to a JD from verified points only, with a fact check: every number in a reworded
-  bullet must appear in its verified point, or the bullet falls back to the verified wording.
+  bullet must appear in its verified point, and it may not add a name, a tool, or a bigger claim ("helped"
+  becoming "led"). Otherwise the bullet falls back to the verified wording.
 - Pressing Apply sends those tailored bullets on Telegram for review, with how each one was made.
 
 ## Run it

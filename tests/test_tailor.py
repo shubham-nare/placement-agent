@@ -132,3 +132,21 @@ def test_long_verified_text_is_shipped_with_a_warning():
     result = tailor(JD, [long_point], FakeLLM(picks(("L1", "Ran 30 A/B tests")), "Ran 30 A/B tests"))
     assert result.bullets[0].text == long_point.text
     assert "shorten the point and get it re-verified" in result.bullets[0].warning
+
+
+def test_draft_that_adds_a_tool_or_upgrades_the_role_falls_back():
+    point = Point("W2", "Work experience", "Helped automate the weekly sales report with SQL, saving 6 hrs a week.",
+                  status="verified")
+    llm = FakeLLM(picks(("W2", "Led automation of the weekly sales report with SQL, saving 6 hrs a week")),
+                  "Automated the weekly sales report in Tableau, saving 6 hrs a week")
+    bullet = tailor(JD, [point], llm).bullets[0]
+    assert (bullet.text, bullet.reworded) == (point.text, False)
+    assert [why for _, why in bullet.rejected] == [
+        "names or claims not in the verified point: led (leadership)",
+        "names or claims not in the verified point: Tableau"]
+    assert "led (leadership)" in llm.prompts[1]  # the retry is told what was wrong
+
+
+def test_check_draft_reports_numbers_and_claims_together():
+    assert check_draft("Led 5 A/B tests in Tableau", P1) == (
+        "not in the verified point: 5; names or claims not in the verified point: Tableau, led (leadership)")

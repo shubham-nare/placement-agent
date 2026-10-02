@@ -45,7 +45,7 @@ matters on Telegram.
 - `placement_agent/summarize.py`: JD brief via the local `claude -p` CLI, with a plain-text fallback.
 - `placement_agent/llm.py`: `ask_claude()`, the one `claude -p` call; raises `LLMError` so callers fall back.
 - `placement_agent/points.py`: points bank status rules (draft → sent → verified / refuted → draft). Status changes logged to `events` as `point:<status>`.
-- `placement_agent/factcheck.py`: `unsupported(bullet, sources)`, numbers in a bullet not backed by its verified point. Pure, no LLM.
+- `placement_agent/factcheck.py`: what a bullet states that its verified point does not. `unsupported()` checks numbers; `unsupported_claims()` checks names, tools and claim words (leadership, sole credit, awards, superlatives, direction). Pure, no LLM.
 - `placement_agent/tailor.py`: picks and rewords verified points for a JD; fact check, 124-char limit, one retry, fallback to verified text.
 - `placement_agent/__main__.py`: CLI (`check`, `bot`, `preview`, `tailor`).
 - `tests/`: pytest, using a fake Telegram client and an injected clock. No network.
