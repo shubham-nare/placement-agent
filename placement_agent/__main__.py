@@ -8,6 +8,8 @@
                                                                           print CV bullets tailored to a JD
     python -m placement_agent verify --points fixtures/sample_points.json print the verification request
                                                                           /verify would draft; sends nothing
+    python -m placement_agent doctor --points data/points.json            check the setup; sends nothing
+                                                                          unless --send-test
 """
 
 import argparse
@@ -16,7 +18,7 @@ import os
 import time
 from pathlib import Path
 
-from . import agent, cards, points, tailor, verify
+from . import agent, cards, doctor, points, tailor, verify
 from .llm import ask_claude
 from .models import utcnow
 from .portal import FixtureReader, PortalReader
@@ -80,7 +82,7 @@ def run_verify_preview(args) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="placement_agent")
-    parser.add_argument("command", choices=["check", "bot", "preview", "tailor", "verify"])
+    parser.add_argument("command", choices=["check", "bot", "preview", "tailor", "verify", "doctor"])
     parser.add_argument("--fixture", help="read jobs from a JSON file instead of the live portal")
     parser.add_argument("--db", help="SQLite file (default data/agent.db; tailor uses a throwaway"
                                      " in-memory bank unless --db is given)")
@@ -88,7 +90,8 @@ def main(argv: list[str] | None = None) -> None:
                         help="no LLM: JD opening as the card summary; verified wording as CV bullets")
     parser.add_argument("--every", type=int, default=30, help="minutes between portal checks in bot mode")
     parser.add_argument("--jd", help="tailor: text file with the job description")
-    parser.add_argument("--points", help="tailor, verify, bot: JSON file of CV points to load into the bank")
+    parser.add_argument("--points", help="tailor, verify, bot, doctor: JSON file of CV points")
+    parser.add_argument("--send-test", action="store_true", help="doctor: also send one test message")
     parser.add_argument("--count", type=int, default=tailor.DEFAULT_COUNT,
                         help="tailor, bot: number of CV bullets per role")
     args = parser.parse_args(argv)
@@ -102,6 +105,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "verify":
         run_verify_preview(args)
         return
+    if args.command == "doctor":
+        checks = doctor.run(os.environ, ROOT / ".env", Telegram, None if args.no_llm else ask_claude,
+                            Path(args.points) if args.points else None, ROOT, args.send_test)
+        print(doctor.report(checks))
+        raise SystemExit(1 if any(c.status == "fail" for c in checks) else 0)
 
     args.db = args.db or str(ROOT / "data" / "agent.db")
     reader = FixtureReader(args.fixture) if args.fixture else PortalReader()

@@ -32,11 +32,17 @@ class TransitionError(ValueError):
 
 def load_points_file(path: str | Path) -> list[Point]:
     """Read points from a JSON list shaped like `fixtures/sample_points.json`."""
-    points = []
-    for item in json.loads(Path(path).read_text(encoding="utf-8")):
+    points, seen = [], set()
+    items = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(items, list):
+        raise ValueError("The points file must be a JSON list of points")
+    for item in items:
         missing = [k for k in ("id", "section", "text") if not str(item.get(k, "")).strip()]
         if missing:
             raise ValueError(f"Point {item.get('id', '?')} is missing {', '.join(missing)}")
+        if str(item["id"]) in seen:  # a repeated id would flip the point between two texts on every import
+            raise ValueError(f"Point id {item['id']!r} appears more than once")
+        seen.add(str(item["id"]))
         if len(str(item["id"]).encode()) > MAX_ID_BYTES:
             raise ValueError(f"Point id {item['id']!r} is longer than {MAX_ID_BYTES} bytes")
         status = item.get("status", "draft")

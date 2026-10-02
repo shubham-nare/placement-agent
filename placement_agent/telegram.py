@@ -19,12 +19,21 @@ class Telegram:
         try:
             resp = requests.post(url, json=payload, timeout=timeout)
         except requests.RequestException as exc:
-            logger.error("Telegram %s raised: %s", method, exc)
+            # The message can contain the request URL, and the URL contains the token.
+            logger.error("Telegram %s raised: %s", method, str(exc).replace(self.token, "<token>"))
             return None
         if resp.status_code != 200:
             logger.error("Telegram %s failed: %s %s", method, resp.status_code, resp.text)
             return None
         return resp.json().get("result")
+
+    def get_me(self) -> dict | None:
+        """The bot's own account, if the token works. Read-only."""
+        return self._post("getMe", {})
+
+    def get_chat(self) -> dict | None:
+        """The owner's chat, if the bot can reach it (the owner must have messaged the bot once). Read-only."""
+        return self._post("getChat", {"chat_id": self.chat_id})
 
     def send_message(self, text: str, keyboard: dict | None = None) -> int | None:
         """Send an HTML message. Returns the message id, or None if it failed."""

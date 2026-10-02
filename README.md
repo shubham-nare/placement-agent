@@ -51,9 +51,11 @@ python -m placement_agent preview --fixture fixtures/sample_jobs.json --no-llm
 python -m placement_agent tailor --jd fixtures/sample_jd.txt --points fixtures/sample_points.json --no-llm
 ```
 
-To send to Telegram, create a bot with @BotFather, copy `.env.example` to `.env`, fill it in, then:
+To send to Telegram, create a bot with @BotFather, copy `.env.example` to `.env`, fill it in, send your bot
+any message, then check the setup (it sends nothing unless you add `--send-test`) and start the bot:
 
 ```
+python -m placement_agent doctor --points data/points.json
 python -m placement_agent bot --fixture fixtures/sample_jobs.json --points fixtures/sample_points.json
 ```
 

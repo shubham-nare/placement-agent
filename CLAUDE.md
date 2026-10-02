@@ -54,7 +54,9 @@ matters on Telegram.
   student sends it and presses "I've sent it" (points → `sent`); verdicts are recorded with buttons, a refutation
   with the note typed next. Also handles `/points`, `/cancel`, `/help`.
 - `placement_agent/tailor.py`: picks and rewords verified points for a JD; fact check, 124-char limit, one retry, fallback to verified text.
-- `placement_agent/__main__.py`: CLI (`check`, `bot`, `preview`, `tailor`, `verify`).
+- `placement_agent/doctor.py`: setup check (`.env`, token via `getMe`, chat via `getChat`, `claude` CLI, points file).
+  Read-only; `--send-test` sends one message.
+- `placement_agent/__main__.py`: CLI (`check`, `bot`, `preview`, `tailor`, `verify`, `doctor`).
 - `tests/`: pytest, using a fake Telegram client and an injected clock. No network.
 
 ## Commands
@@ -66,6 +68,7 @@ python -m placement_agent check   --fixture fixtures/sample_jobs.json     # send
 python -m placement_agent bot     --fixture fixtures/sample_jobs.json [--points fixtures/sample_points.json]
 python -m placement_agent tailor  --jd fixtures/sample_jd.txt --points fixtures/sample_points.json [--no-llm]
 python -m placement_agent verify  --points fixtures/sample_points.json     # prints the request; records nothing
+python -m placement_agent doctor  --points data/points.json [--send-test]   # setup check; sends nothing by default
 ```
 
 ## Conventions
@@ -91,7 +94,9 @@ results and open questions in `NOTES.md` (commit it) so they can be folded back 
 
 ## Next task
 
-1. **Run against the real bot** (needs the owner's token): Apply → bullets → Looks good, `/verify`, `/points`.
+1. **Run against the real bot** (needs the owner's token): `doctor` first, then Apply → bullets → Looks good,
+   `/verify`, `/points`. The cloud environment's proxy blocks `api.telegram.org` unless it is added to the
+   environment's allowed domains.
 2. **Stage 3b: assemble the role-specific CV** from `bullets.accepted_for()`. Blocked on the CV format the
    IITH portal expects (institute template, portal builder or free PDF). Do not guess the layout; ask for a
    blank or made-up copy of the template.

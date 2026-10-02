@@ -2,6 +2,54 @@
 
 To be folded back into the owner's `CONTEXT.md`.
 
+## 2026-10-02: `doctor` setup check, plus two fixes it surfaced
+
+### What was built
+
+`python -m placement_agent doctor --points data/points.json [--no-llm] [--send-test]` checks the setup
+before the bot runs. It exits 1 if anything would stop the bot from working. Output is plain ASCII
+(`[ok]` / `[warn]` / `[FAIL]`) so it prints on a Windows console.
+
+- **`.env`:**
+  - the file exists;
+  - the token is set and looks like `<digits>:<letters>`;
+  - the chat id is set and numeric;
+  - `STUDENT_NAME` is set (warns if not, since requests would be signed `___`).
+- **Telegram, read-only:**
+  - `getMe` proves the token works and shows the bot's username;
+  - `getChat` proves the bot can reach the owner's chat. This fails until the owner has messaged the
+    bot once, and the message says so.
+  - A group chat gets a warning, because anyone in it could press the buttons.
+  - Telegram isn't contacted at all if `.env` is broken.
+- **`--send-test`** sends exactly one message. Nothing is sent without it.
+- **The `claude` CLI** is asked for "OK". If it doesn't answer, that's a warning: the bot falls back to
+  JD openings and verified wording.
+- **The points file:**
+  - it loads, or fails with the reason (bad JSON, missing field, unknown status, duplicate id, id over
+    40 bytes, not a list);
+  - counts by status, with a warning if nothing is verified;
+  - lists points over 124 characters and drafts without a proof;
+  - warns if the file sits in the repo but outside `data/` (rule 6).
+
+### Fixes
+
+- **The bot token could leak into logs.** `Telegram._post` logged network exceptions as they came, and
+  `requests` puts the full URL, which includes the token, into those messages. The token is now replaced
+  with `<token>`. Running `doctor` with a fake token here shows exactly this case, now redacted:
+  `url: /bot<token>/getMe`.
+- **Duplicate point ids were accepted.** A repeated id in the points file would have flipped that point
+  between two texts on every re-import, resetting it to draft each cycle. `load_points_file` now
+  rejects duplicates, and also a file that is not a JSON list.
+- 26 new tests; 170 pass.
+
+### Results here
+
+- `doctor` on the fixtures, with no `.env`: 2 FAILs (token and chat id not set), the `claude` CLI
+  answers, and the expected warnings (W1 and P1 are over 124 characters, P3 has no proof).
+- **This cloud environment's proxy blocks `api.telegram.org`** (403 on the tunnel). A cloud session
+  can't test the real bot unless that host is added to the environment's allowed domains.
+  On the owner's machine this doesn't apply.
+
 ## 2026-10-02: Accepted bullets per role (Stage 3a)
 
 ### What was built
