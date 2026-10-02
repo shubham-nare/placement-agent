@@ -1,0 +1,7 @@
+.env
+data/
+__pycache__/
+.pytest_cache/
+*.pyc
+# Local working notes
+CONTEXT.md

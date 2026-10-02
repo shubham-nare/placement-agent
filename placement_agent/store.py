@@ -1,0 +1,175 @@
+"""SQLite state: which jobs we've seen, what was sent, and what the user decided.
+
+Every notification and button press is also written to `events`, so usage numbers
+(jobs screened, time to decision) can be reported from real data later.
+"""
+
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from .models import Job, from_iso, to_iso
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    company TEXT NOT NULL,
+    role TEXT NOT NULL,
+    pay TEXT, location TEXT, deadline TEXT,
+    eligible INTEGER NOT NULL, is_open INTEGER NOT NULL,
+    jd_text TEXT, jd_brief TEXT, url TEXT, extra TEXT,
+    first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+    notified_at TEXT, nudged_at TEXT
+);
+CREATE TABLE IF NOT EXISTS decisions (
+    job_id TEXT PRIMARY KEY REFERENCES jobs(id),
+    decision TEXT NOT NULL,          -- apply | ignore | later
+    decided_at TEXT NOT NULL,
+    remind_at TEXT                   -- only for 'later'
+);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL, job_id TEXT, type TEXT NOT NULL, detail TEXT
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+class Store:
+    def __init__(self, path: str | Path = ":memory:"):
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(str(path))
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    # --- jobs -----------------------------------------------------------------
+
+    def upsert_job(self, job: Job, now: datetime) -> bool:
+        """Insert or refresh a job. Returns True if it was not seen before."""
+        is_new = self.db.execute("SELECT 1 FROM jobs WHERE id = ?", (job.id,)).fetchone() is None
+        fields = (job.company, job.role, job.pay, job.location, to_iso(job.deadline),
+                  int(job.eligible), int(job.is_open), job.jd_text, job.url, json.dumps(job.extra))
+        if is_new:
+            self.db.execute(
+                "INSERT INTO jobs (id, company, role, pay, location, deadline, eligible, is_open,"
+                " jd_text, url, extra, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (job.id, *fields, to_iso(now), to_iso(now)))
+            self.log(now, job.id, "seen")
+        else:
+            self.db.execute(
+                "UPDATE jobs SET company=?, role=?, pay=?, location=?, deadline=?, eligible=?,"
+                " is_open=?, jd_text=?, url=?, extra=?, last_seen=? WHERE id=?",
+                (*fields, to_iso(now), job.id))
+        self.db.commit()
+        return is_new
+
+    def mark_missing_closed(self, seen_ids: set[str]) -> None:
+        """A job that drops off the portal's open list is treated as closed."""
+        open_ids = {r["id"] for r in self.db.execute("SELECT id FROM jobs WHERE is_open = 1")}
+        for job_id in open_ids - seen_ids:
+            self.db.execute("UPDATE jobs SET is_open = 0 WHERE id = ?", (job_id,))
+        self.db.commit()
+
+    def get_job(self, job_id: str) -> Job | None:
+        row = self.db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return self._job(row) if row else None
+
+    def get_brief(self, job_id: str) -> str:
+        row = self.db.execute("SELECT jd_brief FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return (row["jd_brief"] or "") if row else ""
+
+    def set_brief(self, job_id: str, brief: str) -> None:
+        self.db.execute("UPDATE jobs SET jd_brief = ? WHERE id = ?", (brief, job_id))
+        self.db.commit()
+
+    def jobs_to_notify(self) -> list[Job]:
+        rows = self.db.execute(
+            "SELECT * FROM jobs WHERE eligible = 1 AND is_open = 1 AND notified_at IS NULL"
+            " ORDER BY deadline IS NULL, deadline")
+        return [self._job(r) for r in rows]
+
+    def mark_notified(self, job_id: str, now: datetime) -> None:
+        self.db.execute("UPDATE jobs SET notified_at = ? WHERE id = ?", (to_iso(now), job_id))
+        self.db.commit()
+
+    def jobs_to_nudge(self, now: datetime, within_hours: float) -> list[Job]:
+        """Open, already-notified jobs closing soon that still have no final answer."""
+        rows = self.db.execute(
+            "SELECT j.* FROM jobs j LEFT JOIN decisions d ON d.job_id = j.id"
+            " WHERE j.eligible = 1 AND j.is_open = 1 AND j.notified_at IS NOT NULL"
+            " AND j.nudged_at IS NULL AND j.deadline IS NOT NULL"
+            " AND (d.decision IS NULL OR d.decision = 'later')")
+        due = []
+        for row in rows:
+            hours_left = (from_iso(row["deadline"]) - now).total_seconds() / 3600
+            if 0 < hours_left <= within_hours:
+                due.append(self._job(row))
+        return due
+
+    def mark_nudged(self, job_id: str, now: datetime) -> None:
+        self.db.execute("UPDATE jobs SET nudged_at = ? WHERE id = ?", (to_iso(now), job_id))
+        self.db.commit()
+
+    # --- decisions ------------------------------------------------------------
+
+    def set_decision(self, job_id: str, decision: str, now: datetime,
+                     remind_at: datetime | None = None) -> None:
+        self.db.execute(
+            "INSERT INTO decisions (job_id, decision, decided_at, remind_at) VALUES (?,?,?,?)"
+            " ON CONFLICT(job_id) DO UPDATE SET decision=excluded.decision,"
+            " decided_at=excluded.decided_at, remind_at=excluded.remind_at",
+            (job_id, decision, to_iso(now), to_iso(remind_at)))
+        self.log(now, job_id, f"decision:{decision}", to_iso(remind_at))
+        self.db.commit()
+
+    def clear_decision(self, job_id: str, now: datetime) -> None:
+        self.db.execute("DELETE FROM decisions WHERE job_id = ?", (job_id,))
+        self.log(now, job_id, "decision:cleared")
+        self.db.commit()
+
+    def get_decision(self, job_id: str) -> tuple[str, datetime | None] | None:
+        row = self.db.execute(
+            "SELECT decision, remind_at FROM decisions WHERE job_id = ?", (job_id,)).fetchone()
+        return (row["decision"], from_iso(row["remind_at"])) if row else None
+
+    def due_reminders(self, now: datetime) -> list[Job]:
+        rows = self.db.execute(
+            "SELECT j.* FROM jobs j JOIN decisions d ON d.job_id = j.id"
+            " WHERE d.decision = 'later' AND d.remind_at IS NOT NULL AND d.remind_at <= ?"
+            " AND j.is_open = 1", (to_iso(now),))
+        return [self._job(r) for r in rows]
+
+    def clear_reminder(self, job_id: str) -> None:
+        self.db.execute("UPDATE decisions SET remind_at = NULL WHERE job_id = ?", (job_id,))
+        self.db.commit()
+
+    # --- misc -----------------------------------------------------------------
+
+    def log(self, now: datetime, job_id: str | None, type_: str, detail: str | None = None) -> None:
+        self.db.execute("INSERT INTO events (ts, job_id, type, detail) VALUES (?,?,?,?)",
+                        (to_iso(now), job_id, type_, detail))
+        self.db.commit()
+
+    def events(self, job_id: str | None = None) -> list[sqlite3.Row]:
+        if job_id:
+            return list(self.db.execute("SELECT * FROM events WHERE job_id = ? ORDER BY id", (job_id,)))
+        return list(self.db.execute("SELECT * FROM events ORDER BY id"))
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.db.execute("INSERT INTO meta (key, value) VALUES (?,?)"
+                        " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+        self.db.commit()
+
+    @staticmethod
+    def _job(row: sqlite3.Row) -> Job:
+        return Job(id=row["id"], company=row["company"], role=row["role"], pay=row["pay"] or "",
+                   location=row["location"] or "", deadline=from_iso(row["deadline"]),
+                   eligible=bool(row["eligible"]), is_open=bool(row["is_open"]),
+                   jd_text=row["jd_text"] or "", url=row["url"] or "",
+                   extra=json.loads(row["extra"] or "{}"))

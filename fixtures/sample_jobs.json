@@ -1,0 +1,35 @@
+[
+  {
+    "id": "S101",
+    "company": "Sample Consumer Tech Co (made-up test data)",
+    "role": "Associate Product Manager",
+    "pay": "CTC Rs 24 LPA",
+    "location": "Bengaluru",
+    "deadline": "2026-10-06T23:59:00",
+    "eligible": true,
+    "jd_text": "You will work with design and engineering to ship consumer features. You will write PRDs, run user research and A/B tests, and track funnel metrics. We look for structured problem solving, SQL, and comfort with AI tools. Selection: online test, case round, two interviews. No bond.",
+    "url": "https://example.com/jobs/S101",
+    "extra": {"Eligible branches": "All B.Tech", "CGPA cutoff": "7.0"}
+  },
+  {
+    "id": "S102",
+    "company": "Sample Analytics Ltd (made-up test data)",
+    "role": "Product Analyst",
+    "pay": "",
+    "location": "Gurugram",
+    "deadline": "2026-10-03T18:00:00",
+    "eligible": true,
+    "jd_text": "Analyse user journeys, build dashboards and report on experiments. SQL and Excel required; Python is a plus.",
+    "url": "https://example.com/jobs/S102"
+  },
+  {
+    "id": "S103",
+    "company": "Sample Core Engineering (made-up test data)",
+    "role": "Graduate Engineer Trainee",
+    "pay": "CTC Rs 9 LPA",
+    "location": "Pune",
+    "deadline": "2026-10-08T23:59:00",
+    "eligible": false,
+    "jd_text": "Open to Mechanical and Electrical only."
+  }
+]
