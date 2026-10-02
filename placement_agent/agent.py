@@ -1,19 +1,17 @@
 """The agent's two loops: check the portal and notify, and react to button presses.
 
 Stage 1 is read-only towards the portal. Pressing "Apply" records the intent and,
-if a tailoring function is given, sends CV bullets tailored to the JD for review. It
-does not submit an application.
+if a tailoring function is given, sends CV bullets tailored to the JD for review
+(see `bullets.py`). It does not submit an application.
 """
 
-import json
 import logging
 from datetime import datetime, timedelta
-from typing import Callable
 
-from . import cards, verify
-from .models import IST, Job, Point
+from . import bullets, cards, verify
+from .bullets import TailorFn
+from .models import IST, Job
 from .store import Store
-from .tailor import TailorResult
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +73,6 @@ def remind_time(code: str, now: datetime) -> datetime:
     raise ValueError(f"unknown remind option: {code}")
 
 
-TailorFn = Callable[[str, list[Point]], TailorResult]
-
-
 def handle_update(update: dict, store: Store, tg, now: datetime, tailor_fn: TailorFn | None = None,
                   student_name: str = "___") -> None:
     """React to one Telegram update. Only messages and button presses from the owner's chat count.
@@ -105,6 +100,10 @@ def handle_update(update: dict, store: Store, tg, now: datetime, tailor_fn: Tail
         if message.get("message_id") is not None:
             verify.handle_callback(action, rest, cq, store, tg, now)
         return
+    if action in bullets.ACTIONS:
+        if message.get("message_id") is not None:
+            bullets.handle_callback(action, rest, cq, store, tg, now, tailor_fn)
+        return
     job_id, _, arg = rest.partition(":")
     job = store.get_job(job_id)
     message_id = message.get("message_id")
@@ -126,7 +125,7 @@ def handle_update(update: dict, store: Store, tg, now: datetime, tailor_fn: Tail
         store.set_decision(job_id, "apply", now)
         show("✅ Marked to apply. Nothing has been submitted yet.", cards.change_button(job_id), "Marked to apply")
         if tailor_fn:
-            send_bullets(job, store, tg, tailor_fn, now)
+            bullets.on_apply(job, store, tg, tailor_fn, now)
     elif action == cards.IGNORE:
         store.set_decision(job_id, "ignore", now)
         show("🚫 Ignored. I won't remind you about this one.", cards.change_button(job_id), "Ignored")
@@ -149,23 +148,3 @@ def handle_update(update: dict, store: Store, tg, now: datetime, tailor_fn: Tail
     else:
         tg.answer_callback(cq["id"])
 
-
-def send_bullets(job: Job, store: Store, tg, tailor_fn: TailorFn, now: datetime) -> None:
-    """Send CV bullets tailored to this role's JD, for review only, and log what was sent."""
-    if not job.jd_text.strip():
-        tg.send_message(cards.notice_card(job, "The portal gave no JD text for this role, so there is"
-                                               " nothing to tailor the bullets to."))
-        store.log(now, job.id, "tailor:skipped", "no JD text")
-        return
-    try:
-        result = tailor_fn(job.jd_text, store.list_points())
-    except Exception:  # the Apply decision is already saved; tell the student rather than go quiet
-        logger.exception("Tailoring failed for %s", job.id)
-        tg.send_message(cards.notice_card(job, "I could not draft CV bullets this time. Your decision to"
-                                               " apply is saved."))
-        store.log(now, job.id, "tailor:failed")
-        return
-    if tg.send_message(cards.bullets_card(job, result)):
-        store.log(now, job.id, "tailored", json.dumps({
-            "reworded": [b.point.id for b in result.bullets if b.reworded],
-            "verified_text": [b.point.id for b in result.bullets if not b.reworded]}))

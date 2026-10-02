@@ -247,9 +247,9 @@ def test_apply_sends_tailored_bullets_for_review_and_logs_them():
     assert "1. [Projects] Ran 3 A/B tests on sign-up, lifting completion 18%" in text
     assert "P1: reworded" in text
     assert "91%" not in text  # unverified points never reach the message
-    assert keyboard is None
+    assert labels(keyboard) == ["✅ Looks good", "🔁 Redo", "#1: verified wording"]
     assert [e["type"] for e in store.events("J1")][-2:] == ["decision:apply", "tailored"]
-    assert json.loads(store.events("J1")[-1]["detail"]) == {"reworded": ["P1"], "verified_text": []}
+    assert json.loads(store.events("J1")[-1]["detail"]) == {"set": 1, "reworded": ["P1"], "verified_text": []}
 
 
 def test_bullets_that_fail_the_fact_check_reach_telegram_in_verified_wording():

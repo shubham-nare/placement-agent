@@ -42,6 +42,15 @@ CREATE TABLE IF NOT EXISTS points (
     note TEXT,                       -- coordinator's note on the latest verdict
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bullet_sets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL REFERENCES jobs(id),
+    created_at TEXT NOT NULL,
+    accepted_at TEXT,
+    status TEXT NOT NULL,            -- proposed | accepted | replaced
+    bullets TEXT NOT NULL,           -- JSON: [{point, section, text, reworded, source, how}]
+    notes TEXT NOT NULL              -- JSON: tailoring notes
+);
 CREATE TABLE IF NOT EXISTS verify_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TEXT NOT NULL,
@@ -189,6 +198,45 @@ class Store:
         rows = self.db.execute("SELECT * FROM events WHERE type LIKE 'point:%' ORDER BY id")
         return [r for r in rows if json.loads(r["detail"] or "{}").get("point") == point_id]
 
+    # --- tailored bullet sets --------------------------------------------------
+    # One row per tailoring run for a job. Rules live in bullets.py.
+
+    def create_bullet_set(self, job_id: str, bullets: list[dict], notes: list[str], now: datetime) -> int:
+        """Add a proposed set; any older proposed set for the job is replaced by it."""
+        self.db.execute("UPDATE bullet_sets SET status = 'replaced' WHERE job_id = ? AND status = 'proposed'",
+                        (job_id,))
+        cur = self.db.execute(
+            "INSERT INTO bullet_sets (job_id, created_at, status, bullets, notes) VALUES (?,?,?,?,?)",
+            (job_id, to_iso(now), "proposed", json.dumps(bullets), json.dumps(notes)))
+        self.db.commit()
+        return cur.lastrowid
+
+    def get_bullet_set(self, set_id: int) -> dict | None:
+        row = self.db.execute("SELECT * FROM bullet_sets WHERE id = ?", (set_id,)).fetchone()
+        return self._bullet_set(row) if row else None
+
+    def accepted_bullet_set(self, job_id: str) -> dict | None:
+        row = self.db.execute("SELECT * FROM bullet_sets WHERE job_id = ? AND status = 'accepted'"
+                              " ORDER BY id DESC LIMIT 1", (job_id,)).fetchone()
+        return self._bullet_set(row) if row else None
+
+    def set_bullets(self, set_id: int, bullets: list[dict]) -> None:
+        self.db.execute("UPDATE bullet_sets SET bullets = ? WHERE id = ?", (json.dumps(bullets), set_id))
+        self.db.commit()
+
+    def accept_bullet_set(self, set_id: int, now: datetime) -> None:
+        """Mark a set accepted; the job's previously accepted set, if any, is replaced."""
+        job_id = self.db.execute("SELECT job_id FROM bullet_sets WHERE id = ?", (set_id,)).fetchone()["job_id"]
+        self.db.execute("UPDATE bullet_sets SET status = 'replaced' WHERE job_id = ? AND status = 'accepted'",
+                        (job_id,))
+        self.db.execute("UPDATE bullet_sets SET status = 'accepted', accepted_at = ? WHERE id = ?",
+                        (to_iso(now), set_id))
+        self.db.commit()
+
+    def replace_bullet_set(self, set_id: int) -> None:
+        self.db.execute("UPDATE bullet_sets SET status = 'replaced' WHERE id = ?", (set_id,))
+        self.db.commit()
+
     # --- verification requests -----------------------------------------------
 
     def create_verify_request(self, snapshot: list[dict], now: datetime) -> int:
@@ -229,6 +277,12 @@ class Store:
         self.db.execute("INSERT INTO meta (key, value) VALUES (?,?)"
                         " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
         self.db.commit()
+
+    @staticmethod
+    def _bullet_set(row: sqlite3.Row) -> dict:
+        return {"id": row["id"], "job_id": row["job_id"], "status": row["status"],
+                "created_at": from_iso(row["created_at"]), "accepted_at": from_iso(row["accepted_at"]),
+                "bullets": json.loads(row["bullets"]), "notes": json.loads(row["notes"])}
 
     @staticmethod
     def _point(row: sqlite3.Row) -> Point:

@@ -2,6 +2,45 @@
 
 To be folded back into the owner's `CONTEXT.md`.
 
+## 2026-10-02: Accepted bullets per role (Stage 3a)
+
+### What was built
+
+- **Each tailoring run is stored** as a *bullet set* for the job, in the `bullet_sets` table. A set is
+  `proposed`, `accepted` or `replaced`. Each bullet keeps its point id, section, text, whether it was
+  reworded, `source` (the verified text it was checked against) and its "how it was made" lines.
+- **The bullets message after Apply** now has buttons:
+  - **✅ Looks good** accepts the set for the role. Any set accepted earlier for that role is replaced.
+  - **🔁 Redo** tailors again. A proposed draft is replaced by the new one, whose message gets
+    "Replaced by a newer draft" and loses its buttons. An accepted set stays accepted until a new one is
+    accepted.
+  - **#N: verified wording** puts one reworded bullet back to its verified text. It's only offered for
+    bullets that were reworded.
+- **Stale sets.** A set is stale when one of its points is no longer verified with the same text as
+  `source`.
+  - A stale draft can't be accepted. The message says which point changed and offers Redo.
+  - An accepted set that later goes stale is flagged whenever it's shown, and `accepted_for()` returns
+    the stale point ids.
+- **Pressing Apply again** shows the accepted set for that role if there is one, so there's no new LLM
+  call. If nothing has been accepted yet, it drafts afresh.
+- **For Stage 3:** `bullets.accepted_for(store, job_id)` returns the accepted bullets plus a list of
+  stale points.
+- **Events, all against the job:** `tailored` (now with the set id), `bullets:accepted`,
+  `bullets:redo`, `bullets:verified_wording`, `bullets:shown`.
+- **Moves and fixes:** `agent.send_bullets` moved to `bullets.propose`. `tailor.describe()` gives one
+  bullet's report lines. `CLAUDE.md` now lists `verify` in the CLI commands, and its "Next task" section
+  is current.
+- 14 new tests; 144 pass.
+
+### Open
+
+1. **Nothing warns when an accepted set goes stale** (e.g. after a point is corrected in the file). You
+   only see it when the set is shown again. Stage 3 should refuse to build a CV from a stale set.
+2. **You can't reorder bullets, drop one, or edit the wording yourself.** Editing your own wording would
+   need the fact check run on your text, plus a rule for what to do when it fails.
+3. **The verified-wording buttons stay on a stale draft.** That's harmless, since a stale draft still
+   can't be accepted, but it's noise.
+
 ## 2026-10-02: Verification requests (Stage 2b), approval-gated, on fixtures
 
 ### What was built

@@ -4,13 +4,17 @@ from datetime import datetime
 from html import escape
 
 from .models import IST, Job, Point
-from .tailor import TailorResult, report_lines
 from .telegram import keyboard
 
 # Callback data is "<action>:<job_id>[:<arg>]". Telegram caps it at 64 bytes.
 APPLY, IGNORE, LATER, REMIND, CHANGE = "a", "i", "l", "r", "c"
 # Verification callbacks are "<action>:<request_id>" and "<action>:<point_id>".
 VERIFY_SENT, VERIFY_NOT_NOW, VERDICT_OK, VERDICT_BAD = "vs", "vn", "vv", "vx"
+# Tailored-bullet callbacks are "<action>:<set_id>[:<bullet number>]".
+BULLETS_ACCEPT, BULLETS_REDO, BULLETS_VERIFIED = "ba", "br", "bv"
+BULLETS_DRAFT = "Draft for your review. Nothing has been submitted."
+BULLETS_ACCEPTED = "✅ Accepted for this role. Nothing has been submitted."
+BULLETS_REPLACED = "Replaced by a newer draft."
 
 HELP_TEXT = ("<b>Commands</b>\n"
              "/verify: draft a request to verify your draft CV points, and record verdicts\n"
@@ -58,16 +62,31 @@ def job_card(job: Job, brief: str, now: datetime, heading: str = "🆕 New role 
     return "\n".join(lines)
 
 
-def bullets_card(job: Job, result: TailorResult) -> str:
-    """Tailored CV bullets for one role, with how each was made. A draft for review, nothing more."""
+def bullets_card(job: Job, bullets: list[dict], notes: list[str], subtitle: str,
+                 footer: list[str] = ()) -> str:
+    """Tailored CV bullets for one role, and how each was made."""
     lines = [f"<b>📝 CV bullets for {escape(job.role)} at {escape(job.company)}</b>",
-             "<i>Draft for your review. Nothing has been submitted.</i>", ""]
-    if result.bullets:
-        lines += [f"{i}. [{escape(b.point.section)}] {escape(b.text)}" for i, b in enumerate(result.bullets, 1)]
+             f"<i>{escape(subtitle)}</i>", ""]
+    if bullets:
+        lines += [f"{i}. [{escape(b['section'])}] {escape(b['text'])}" for i, b in enumerate(bullets, 1)]
     else:
         lines.append("No bullets: there are no verified points to tailor from.")
-    lines += ["", "<b>How they were made</b>"] + [escape(line) for line in report_lines(result)]
+    lines += ["", "<b>How they were made</b>"]
+    lines += [escape(line) for b in bullets for line in b["how"]]
+    lines += [escape(f"Note: {note}") for note in notes]
+    if footer:
+        lines += [""] + [f"<b>{escape(line)}</b>" for line in footer]
     return "\n".join(lines)
+
+
+def bullet_buttons(set_id: int, bullets: list[dict], can_accept: bool, can_edit: bool) -> dict:
+    rows = [[("✅ Looks good", f"{BULLETS_ACCEPT}:{set_id}")] if can_accept else []]
+    rows[0].append(("🔁 Redo", f"{BULLETS_REDO}:{set_id}"))
+    if can_edit:
+        swaps = [(f"#{i}: verified wording", f"{BULLETS_VERIFIED}:{set_id}:{i}")
+                 for i, b in enumerate(bullets, 1) if b["reworded"]]
+        rows += [swaps[i:i + 2] for i in range(0, len(swaps), 2)]
+    return keyboard(rows)
 
 
 def notice_card(job: Job, text: str) -> str:

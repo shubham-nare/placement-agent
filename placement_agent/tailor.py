@@ -143,19 +143,22 @@ def format_result(result: TailorResult) -> str:
 
 def report_lines(result: TailorResult) -> list[str]:
     """One line per bullet saying how it was made, then warnings and notes."""
-    lines = []
-    for b in result.bullets:
-        if b.reworded:
-            how = "reworded" + (f" on retry (first draft: {b.rejected[0][1]})" if b.rejected else "")
-        elif b.rejected:
-            how = "fell back to verified text; " + "; ".join(
-                f"draft {i}: {why}" for i, (_, why) in enumerate(b.rejected, 1))
-        else:
-            how = "verified text"
-        lines.append(f"{b.point.id}: {how}")
-        if b.warning:
-            lines.append(f"{b.point.id}: warning: {b.warning}")
-    lines += [f"Note: {note}" for note in result.notes]
+    lines = [line for b in result.bullets for line in describe(b)]
+    return lines + [f"Note: {note}" for note in result.notes]
+
+
+def describe(b: Bullet) -> list[str]:
+    """How one bullet was made, plus its warning if it has one."""
+    if b.reworded:
+        how = "reworded" + (f" on retry (first draft: {b.rejected[0][1]})" if b.rejected else "")
+    elif b.rejected:
+        how = "fell back to verified text; " + "; ".join(
+            f"draft {i}: {why}" for i, (_, why) in enumerate(b.rejected, 1))
+    else:
+        how = "verified text"
+    lines = [f"{b.point.id}: {how}"]
+    if b.warning:
+        lines.append(f"{b.point.id}: warning: {b.warning}")
     return lines
 
 
